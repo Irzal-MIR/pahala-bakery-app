@@ -1,64 +1,95 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 
-// Satu notif per alokasi outlet per entri produksi
 export type PendingKonfirmasi = {
-  id: string; // `${prodEntryId}-${outletId}`
+  id: string;
   prodEntryId: string;
   outletId: string;
   outletName: string;
   productName: string;
   qty: number;
   catatOleh: string;
-  jamCatat: string; // ISO timestamp
+  jamCatat: string;
 };
 
-const KEY = "pahala_notif_v2";
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
-
 let _cache: PendingKonfirmasi[] | null = null;
+const _subs = new Set<(data: PendingKonfirmasi[]) => void>();
 
-function load(): PendingKonfirmasi[] {
-  if (_cache) return _cache;
-  try { const s = localStorage.getItem(KEY); _cache = s ? JSON.parse(s) : []; }
-  catch { _cache = []; }
-  return _cache!;
+function mapRow(row: Record<string, unknown>): PendingKonfirmasi {
+  return {
+    id:           row.id as string,
+    prodEntryId:  row.prod_entry_id as string,
+    outletId:     row.outlet_id as string,
+    outletName:   row.outlet_name as string,
+    productName:  row.product_name as string,
+    qty:          row.qty as number,
+    catatOleh:    row.catat_oleh as string,
+    jamCatat:     row.jam_catat as string,
+  };
 }
 
-function persist(next: PendingKonfirmasi[]) {
-  _cache = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
-  emit();
+async function fetchAll(): Promise<PendingKonfirmasi[]> {
+  const { data, error } = await supabase.from("konfirmasi_notif").select("*").order("jam_catat");
+  if (error || !data) return _cache ?? [];
+  _cache = data.map(mapRow);
+  return _cache;
 }
 
-// Tambah notif untuk setiap outlet saat produksi dicatat
-export function addKonfirmasiNotif(notifs: Omit<PendingKonfirmasi, never>[]) {
-  persist([...load(), ...notifs]);
+function notifySubs(data: PendingKonfirmasi[]) { _subs.forEach((f) => f(data)); }
+
+let _rtReady = false;
+function ensureRealtime() {
+  if (_rtReady || typeof window === "undefined") return;
+  _rtReady = true;
+  supabase.channel("pahala-notif")
+    .on("postgres_changes", { event: "*", schema: "public", table: "konfirmasi_notif" }, async () => {
+      const data = await fetchAll();
+      notifySubs(data);
+    })
+    .subscribe();
 }
 
-// Hapus notif (saat produksi dihapus atau kiriman dikonfirmasi)
-export function removeKonfirmasiNotif(ids: string[]) {
-  _cache = null;
-  persist(load().filter((n) => !ids.includes(n.id)));
+export function useKonfirmasiNotif(filterOutletId?: string) {
+  const [data, setData] = useState<PendingKonfirmasi[]>(_cache ?? []);
+
+  useEffect(() => {
+    _subs.add(setData);
+    ensureRealtime();
+    fetchAll().then((d) => { setData(d); notifySubs(d); });
+    return () => { _subs.delete(setData); };
+  }, []);
+
+  return filterOutletId ? data.filter((n) => n.outletId === filterOutletId) : data;
 }
 
-// Hapus semua notif untuk satu entri produksi
-export function removeByProdEntry(prodEntryId: string) {
-  _cache = null;
-  persist(load().filter((n) => n.prodEntryId !== prodEntryId));
+export async function addKonfirmasiNotif(notifs: PendingKonfirmasi[]) {
+  if (notifs.length === 0) return;
+  const rows = notifs.map((n) => ({
+    id:            n.id,
+    prod_entry_id: n.prodEntryId,
+    outlet_id:     n.outletId,
+    outlet_name:   n.outletName,
+    product_name:  n.productName,
+    qty:           n.qty,
+    catat_oleh:    n.catatOleh,
+    jam_catat:     n.jamCatat,
+  }));
+  await supabase.from("konfirmasi_notif").insert(rows);
+  const data = await fetchAll();
+  notifySubs(data);
 }
 
-const snap = () => load();
-const EMPTY_NOTIF: PendingKonfirmasi[] = [];
-const serverSnap = () => EMPTY_NOTIF;
+export async function removeKonfirmasiNotif(ids: string[]) {
+  if (ids.length === 0) return;
+  await supabase.from("konfirmasi_notif").delete().in("id", ids);
+  const data = await fetchAll();
+  notifySubs(data);
+}
 
-export function useKonfirmasiNotif(outletId?: string) {
-  const all = useSyncExternalStore(subscribe, snap, serverSnap);
-  // Tanpa filter = semua outlet (untuk kepala crew / owner)
-  if (!outletId) return all;
-  // Dengan filter = hanya outlet ini (untuk crew outlet)
-  return all.filter((n) => n.outletId === outletId);
+export async function removeByProdEntry(prodEntryId: string) {
+  await supabase.from("konfirmasi_notif").delete().eq("prod_entry_id", prodEntryId);
+  const data = await fetchAll();
+  notifySubs(data);
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 
 export type OutletData = {
   id: string;
@@ -9,61 +10,83 @@ export type OutletData = {
   createdAt: string;
 };
 
-const SEED: OutletData[] = [];
-
-const KEY = "pahala_outlets_v2";
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
-
 let _cache: OutletData[] | null = null;
+const _subs = new Set<(data: OutletData[]) => void>();
 
-export function loadOutlets(): OutletData[] {
-  if (_cache) return _cache;
-  if (typeof window === "undefined") return SEED;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const stored: OutletData[] = JSON.parse(raw);
-      // Merge: seed outlets always present by ID (same as users-store pattern)
-      const storedIds = new Set(stored.map((o) => o.id));
-      _cache = [...stored, ...SEED.filter((o) => !storedIds.has(o.id))];
-      return _cache;
-    }
-  } catch {}
-  localStorage.setItem(KEY, JSON.stringify(SEED));
-  _cache = [...SEED];
+function mapRow(row: Record<string, unknown>): OutletData {
+  return {
+    id:        row.id as string,
+    name:      row.name as string,
+    aktif:     row.aktif as boolean,
+    createdAt: row.created_at as string,
+  };
+}
+
+async function fetchAll(): Promise<OutletData[]> {
+  const { data, error } = await supabase.from("outlet").select("*").order("created_at");
+  if (error || !data) return _cache ?? [];
+  _cache = data.map(mapRow);
   return _cache;
 }
 
-function save(list: OutletData[]) {
-  _cache = list;
-  if (typeof window !== "undefined") localStorage.setItem(KEY, JSON.stringify(list));
-  emit();
+function notifySubs(data: OutletData[]) { _subs.forEach((f) => f(data)); }
+
+let _rtReady = false;
+function ensureRealtime() {
+  if (_rtReady || typeof window === "undefined") return;
+  _rtReady = true;
+  supabase.channel("pahala-outlet")
+    .on("postgres_changes", { event: "*", schema: "public", table: "outlet" }, async () => {
+      const data = await fetchAll();
+      notifySubs(data);
+    })
+    .subscribe();
+}
+
+// Sync accessor — returns current cache (populated after first fetch)
+export function loadOutlets(): OutletData[] {
+  return _cache ?? [];
 }
 
 export function useOutlets() {
-  const all = useSyncExternalStore(subscribe, loadOutlets, () => SEED);
-  const aktif = all.filter((o) => o.aktif);
-  return { all, aktif };
+  const [data, setData] = useState<OutletData[]>(_cache ?? []);
+
+  useEffect(() => {
+    _subs.add(setData);
+    ensureRealtime();
+    fetchAll().then((d) => { setData(d); notifySubs(d); });
+    return () => { _subs.delete(setData); };
+  }, []);
+
+  return { all: data, aktif: data.filter((o) => o.aktif) };
 }
 
-export function addOutlet(name: string): OutletData {
-  const list = loadOutlets();
-  const item: OutletData = {
+export async function addOutlet(name: string): Promise<OutletData> {
+  const item = {
     id: `outlet-${Date.now()}`,
     name: name.trim(),
     aktif: true,
-    createdAt: new Date().toISOString(),
+    created_at: new Date().toISOString(),
   };
-  save([...list, item]);
-  return item;
+  const { data: row, error } = await supabase.from("outlet").insert(item).select().single();
+  if (error) throw error;
+  const outlet = mapRow(row);
+  const updated = [...(_cache ?? []), outlet];
+  _cache = updated;
+  notifySubs(updated);
+  return outlet;
 }
 
-export function updateOutlet(id: string, name: string) {
-  save(loadOutlets().map((o) => (o.id === id ? { ...o, name: name.trim() } : o)));
+export async function updateOutlet(id: string, name: string) {
+  await supabase.from("outlet").update({ name: name.trim() }).eq("id", id);
+  const data = await fetchAll();
+  notifySubs(data);
 }
 
-export function toggleOutletAktif(id: string) {
-  save(loadOutlets().map((o) => (o.id === id ? { ...o, aktif: !o.aktif } : o)));
+export async function toggleOutletAktif(id: string) {
+  const current = (_cache ?? []).find((o) => o.id === id);
+  if (!current) return;
+  await supabase.from("outlet").update({ aktif: !current.aktif }).eq("id", id);
+  const data = await fetchAll();
+  notifySubs(data);
 }

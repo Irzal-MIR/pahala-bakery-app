@@ -1,13 +1,14 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 
 export type Produk = {
   id: string;
   name: string;
-  category: string; // nama kategori, e.g. "Roti Mucil"
+  category: string;
   unit: string;
-  shelfLifeDays: number; // berapa hari sejak produksi sebelum exp
+  shelfLifeDays: number;
   aktif: boolean;
   createdAt: string;
 };
@@ -24,61 +25,89 @@ export function groupByCategory(list: Produk[]): ProdukGroup[] {
   return Array.from(map.entries()).map(([category, items]) => ({ category, items }));
 }
 
-const SEED: Produk[] = [];
-
-const KEY = "pahala_produk_v2";
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
-
 let _cache: Produk[] | null = null;
+const _subs = new Set<(data: Produk[]) => void>();
 
-function load(): Produk[] {
-  if (_cache) return _cache;
-  if (typeof window === "undefined") return SEED;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      _cache = JSON.parse(raw) as Produk[];
-      return _cache;
-    }
-  } catch {}
-  localStorage.setItem(KEY, JSON.stringify(SEED));
-  _cache = [...SEED];
+function mapRow(row: Record<string, unknown>): Produk {
+  return {
+    id:            row.id as string,
+    name:          row.name as string,
+    category:      (row.category as string) ?? "",
+    unit:          (row.unit as string) ?? "pcs",
+    shelfLifeDays: (row.shelf_life_days as number) ?? 2,
+    aktif:         row.aktif as boolean,
+    createdAt:     row.created_at as string,
+  };
+}
+
+async function fetchAll(): Promise<Produk[]> {
+  const { data, error } = await supabase.from("produk").select("*").order("created_at");
+  if (error || !data) return _cache ?? [];
+  _cache = data.map(mapRow);
   return _cache;
 }
 
-function save(list: Produk[]) {
-  _cache = list;
-  if (typeof window !== "undefined") localStorage.setItem(KEY, JSON.stringify(list));
-  emit();
+function notifySubs(data: Produk[]) { _subs.forEach((f) => f(data)); }
+
+let _rtReady = false;
+function ensureRealtime() {
+  if (_rtReady || typeof window === "undefined") return;
+  _rtReady = true;
+  supabase.channel("pahala-produk")
+    .on("postgres_changes", { event: "*", schema: "public", table: "produk" }, async () => {
+      const data = await fetchAll();
+      notifySubs(data);
+    })
+    .subscribe();
 }
 
 export function useProduk() {
-  const all = useSyncExternalStore(subscribe, load, () => SEED);
-  const aktif = all.filter((p) => p.aktif);
-  return { all, aktif };
+  const [data, setData] = useState<Produk[]>(_cache ?? []);
+
+  useEffect(() => {
+    _subs.add(setData);
+    ensureRealtime();
+    fetchAll().then((d) => { setData(d); notifySubs(d); });
+    return () => { _subs.delete(setData); };
+  }, []);
+
+  return { all: data, aktif: data.filter((p) => p.aktif) };
 }
 
-export function addProduk(name: string, category = "", unit = "pcs", shelfLifeDays = 2): Produk {
-  const list = load();
-  const item: Produk = {
+export async function addProduk(name: string, category = "", unit = "pcs", shelfLifeDays = 2): Promise<Produk> {
+  const item = {
     id: `p-${Date.now()}`,
     name: name.trim(),
     category: category.trim(),
     unit,
-    shelfLifeDays,
+    shelf_life_days: shelfLifeDays,
     aktif: true,
-    createdAt: new Date().toISOString(),
+    created_at: new Date().toISOString(),
   };
-  save([...list, item]);
-  return item;
+  const { data: row, error } = await supabase.from("produk").insert(item).select().single();
+  if (error) throw error;
+  const produk = mapRow(row);
+  const updated = [...(_cache ?? []), produk];
+  _cache = updated;
+  notifySubs(updated);
+  return produk;
 }
 
-export function updateProduk(id: string, patch: Partial<Pick<Produk, "name" | "category" | "unit" | "shelfLifeDays">>) {
-  save(load().map((p) => (p.id === id ? { ...p, ...patch } : p)));
+export async function updateProduk(id: string, patch: Partial<Pick<Produk, "name" | "category" | "unit" | "shelfLifeDays">>) {
+  const dbPatch: Record<string, unknown> = {};
+  if (patch.name !== undefined)          dbPatch.name = patch.name.trim();
+  if (patch.category !== undefined)      dbPatch.category = patch.category.trim();
+  if (patch.unit !== undefined)          dbPatch.unit = patch.unit;
+  if (patch.shelfLifeDays !== undefined) dbPatch.shelf_life_days = patch.shelfLifeDays;
+  await supabase.from("produk").update(dbPatch).eq("id", id);
+  const data = await fetchAll();
+  notifySubs(data);
 }
 
-export function toggleProdukAktif(id: string) {
-  save(load().map((p) => (p.id === id ? { ...p, aktif: !p.aktif } : p)));
+export async function toggleProdukAktif(id: string) {
+  const current = (_cache ?? []).find((p) => p.id === id);
+  if (!current) return;
+  await supabase.from("produk").update({ aktif: !current.aktif }).eq("id", id);
+  const data = await fetchAll();
+  notifySubs(data);
 }

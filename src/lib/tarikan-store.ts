@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 
 export type Nasib = "BUANG" | "SEDEKAH" | "LAINNYA";
 export const NASIB_OPTIONS: { id: Nasib; label: string; color: string }[] = [
@@ -11,7 +12,7 @@ export const NASIB_OPTIONS: { id: Nasib; label: string; color: string }[] = [
 
 export type TarikanEntry = {
   id: string;
-  tanggal: string; // YYYY-MM-DD WITA
+  tanggal: string;
   outletId: string;
   outletName: string;
   productId: string;
@@ -24,30 +25,49 @@ export type TarikanEntry = {
   createdAt: string;
 };
 
-const KEY = "pahala_tarikan_v2";
-const EMPTY_TARIKAN: TarikanEntry[] = [];
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
 let _cache: TarikanEntry[] | null = null;
+const _subs = new Set<(data: TarikanEntry[]) => void>();
 
 function todayWITA() {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(new Date());
 }
 
-function load(): TarikanEntry[] {
-  if (_cache) return _cache;
-  try {
-    const s = localStorage.getItem(KEY);
-    _cache = s ? JSON.parse(s) : [];
-  } catch { _cache = []; }
-  return _cache!;
+function mapRow(row: Record<string, unknown>): TarikanEntry {
+  return {
+    id:             row.id as string,
+    tanggal:        row.tanggal as string,
+    outletId:       row.outlet_id as string,
+    outletName:     row.outlet_name as string,
+    productId:      row.product_id as string,
+    productName:    row.product_name as string,
+    qty:            row.qty as number,
+    nasib:          row.nasib as Nasib,
+    keterangan:     (row.keterangan as string) ?? "",
+    recordedBy:     row.recorded_by as string,
+    recordedByName: row.recorded_by_name as string,
+    createdAt:      row.created_at as string,
+  };
 }
 
-function persist(next: TarikanEntry[]) {
-  _cache = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
-  emit();
+async function fetchAll(): Promise<TarikanEntry[]> {
+  const { data, error } = await supabase.from("tarikan").select("*").order("created_at");
+  if (error || !data) return _cache ?? [];
+  _cache = data.map(mapRow);
+  return _cache;
+}
+
+function notifySubs(data: TarikanEntry[]) { _subs.forEach((f) => f(data)); }
+
+let _rtReady = false;
+function ensureRealtime() {
+  if (_rtReady || typeof window === "undefined") return;
+  _rtReady = true;
+  supabase.channel("pahala-tarikan")
+    .on("postgres_changes", { event: "*", schema: "public", table: "tarikan" }, async () => {
+      const data = await fetchAll();
+      notifySubs(data);
+    })
+    .subscribe();
 }
 
 const newId = () =>
@@ -56,18 +76,49 @@ const newId = () =>
     : `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function useTarikan() {
-  const all = useSyncExternalStore(subscribe, load, () => EMPTY_TARIKAN);
+  const [data, setData] = useState<TarikanEntry[]>(_cache ?? []);
+
+  useEffect(() => {
+    _subs.add(setData);
+    ensureRealtime();
+    fetchAll().then((d) => { setData(d); notifySubs(d); });
+    return () => { _subs.delete(setData); };
+  }, []);
+
   const today = todayWITA();
+
   return {
-    all,
-    today: all.filter((e) => e.tanggal === today),
+    all: data,
+    today: data.filter((e) => e.tanggal === today),
     todayForOutlet: (outletId: string) =>
-      all.filter((e) => e.tanggal === today && e.outletId === outletId),
-    add: (entry: Omit<TarikanEntry, "id" | "tanggal" | "createdAt">) =>
-      persist([
-        ...load(),
-        { ...entry, id: newId(), tanggal: today, createdAt: new Date().toISOString() },
-      ]),
-    remove: (id: string) => persist(load().filter((e) => e.id !== id)),
+      data.filter((e) => e.tanggal === today && e.outletId === outletId),
+    add: (entry: Omit<TarikanEntry, "id" | "tanggal" | "createdAt">) => {
+      const id = newId();
+      const tanggal = todayWITA();
+      const createdAt = new Date().toISOString();
+      supabase.from("tarikan").insert({
+        id,
+        tanggal,
+        outlet_id:        entry.outletId,
+        outlet_name:      entry.outletName,
+        product_id:       entry.productId,
+        product_name:     entry.productName,
+        qty:              entry.qty,
+        nasib:            entry.nasib,
+        keterangan:       entry.keterangan,
+        recorded_by:      entry.recordedBy,
+        recorded_by_name: entry.recordedByName,
+        created_at:       createdAt,
+      }).then(async () => {
+        const d = await fetchAll();
+        notifySubs(d);
+      });
+    },
+    remove: (id: string) => {
+      supabase.from("tarikan").delete().eq("id", id).then(async () => {
+        const d = await fetchAll();
+        notifySubs(d);
+      });
+    },
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 
 export type Shift = "BUKA" | "GANTI" | "TUTUP";
 export const SHIFTS: { id: Shift; label: string; jam: string; optional?: boolean }[] = [
@@ -20,7 +21,7 @@ export const JENIS_KONDISI: { id: JenisKondisi; label: string; emoji: string }[]
 
 export type KondisiRusak = {
   jenis: JenisKondisi;
-  qty: number;      // berapa pcs yang rusak
+  qty: number;
   catatan?: string;
 };
 
@@ -28,12 +29,12 @@ export type OpnameItem = {
   productId: string;
   productName: string;
   qtyFisik: number;
-  kondisi?: KondisiRusak; // diisi kalau ditemukan produk rusak
+  kondisi?: KondisiRusak;
 };
 
 export type OpnameEntry = {
   id: string;
-  tanggal: string; // YYYY-MM-DD WITA
+  tanggal: string;
   shift: Shift;
   outletId: string;
   outletName: string;
@@ -43,30 +44,46 @@ export type OpnameEntry = {
   createdAt: string;
 };
 
-const KEY = "pahala_opname_v2";
-const EMPTY_OPNAME: OpnameEntry[] = [];
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
 let _cache: OpnameEntry[] | null = null;
+const _subs = new Set<(data: OpnameEntry[]) => void>();
 
 function todayWITA() {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(new Date());
 }
 
-function load(): OpnameEntry[] {
-  if (_cache) return _cache;
-  try {
-    const s = localStorage.getItem(KEY);
-    _cache = s ? JSON.parse(s) : [];
-  } catch { _cache = []; }
-  return _cache!;
+function mapRow(row: Record<string, unknown>): OpnameEntry {
+  return {
+    id:             row.id as string,
+    tanggal:        row.tanggal as string,
+    shift:          row.shift as Shift,
+    outletId:       row.outlet_id as string,
+    outletName:     row.outlet_name as string,
+    items:          (row.items as OpnameItem[]) ?? [],
+    recordedBy:     row.recorded_by as string,
+    recordedByName: row.recorded_by_name as string,
+    createdAt:      row.created_at as string,
+  };
 }
 
-function persist(next: OpnameEntry[]) {
-  _cache = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
-  emit();
+async function fetchAll(): Promise<OpnameEntry[]> {
+  const { data, error } = await supabase.from("opname").select("*").order("created_at");
+  if (error || !data) return _cache ?? [];
+  _cache = data.map(mapRow);
+  return _cache;
+}
+
+function notifySubs(data: OpnameEntry[]) { _subs.forEach((f) => f(data)); }
+
+let _rtReady = false;
+function ensureRealtime() {
+  if (_rtReady || typeof window === "undefined") return;
+  _rtReady = true;
+  supabase.channel("pahala-opname")
+    .on("postgres_changes", { event: "*", schema: "public", table: "opname" }, async () => {
+      const data = await fetchAll();
+      notifySubs(data);
+    })
+    .subscribe();
 }
 
 const newId = () =>
@@ -75,21 +92,25 @@ const newId = () =>
     : `op-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function useOpname() {
-  const all = useSyncExternalStore(subscribe, load, () => EMPTY_OPNAME);
+  const [data, setData] = useState<OpnameEntry[]>(_cache ?? []);
+
+  useEffect(() => {
+    _subs.add(setData);
+    ensureRealtime();
+    fetchAll().then((d) => { setData(d); notifySubs(d); });
+    return () => { _subs.delete(setData); };
+  }, []);
+
   const today = todayWITA();
-  const todayAll = all.filter((e) => e.tanggal === today);
+  const todayAll = data.filter((e) => e.tanggal === today);
 
   return {
-    all,
+    all: data,
     todayAll,
     todayForOutlet: (outletId: string) =>
       todayAll.filter((e) => e.outletId === outletId),
-
-    // Opname shift tertentu untuk outlet hari ini
     getEntry: (outletId: string, shift: Shift): OpnameEntry | undefined =>
       todayAll.find((e) => e.outletId === outletId && e.shift === shift),
-
-    // Shift sebelumnya yang paling dekat (hari ini) sebagai referensi angka
     getPrevEntry: (outletId: string, shift: Shift): OpnameEntry | undefined => {
       const idx = SHIFT_ORDER.indexOf(shift);
       for (let i = idx - 1; i >= 0; i--) {
@@ -100,25 +121,34 @@ export function useOpname() {
       }
       return undefined;
     },
-
-    // Tolak jika shift + outlet sudah ada hari ini (mencegah duplikat)
     add: (entry: Omit<OpnameEntry, "id" | "tanggal" | "createdAt">) => {
-      const existing = load().find(
+      const existing = (_cache ?? []).find(
         (e) => e.tanggal === today && e.outletId === entry.outletId && e.shift === entry.shift
       );
       if (existing) return;
-      persist([
-        ...load(),
-        { ...entry, id: newId(), tanggal: today, createdAt: new Date().toISOString() },
-      ]);
+      const id = newId();
+      const createdAt = new Date().toISOString();
+      supabase.from("opname").insert({
+        id,
+        tanggal:          today,
+        shift:            entry.shift,
+        outlet_id:        entry.outletId,
+        outlet_name:      entry.outletName,
+        items:            entry.items,
+        recorded_by:      entry.recordedBy,
+        recorded_by_name: entry.recordedByName,
+        created_at:       createdAt,
+      }).then(async () => {
+        const d = await fetchAll();
+        notifySubs(d);
+      });
     },
   };
 }
 
-// Untuk beranda: status shift semua outlet hari ini
 export function getShiftStatusMap(): Record<string, Set<Shift>> {
   const today = todayWITA();
-  const all = load();
+  const all = _cache ?? [];
   const map: Record<string, Set<Shift>> = {};
   all
     .filter((e) => e.tanggal === today)
