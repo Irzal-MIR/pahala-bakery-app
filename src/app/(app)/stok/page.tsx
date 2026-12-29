@@ -9,7 +9,7 @@ import { useCurrentUser } from "@/lib/users-store";
 import { useSessionOutlet } from "@/lib/session-outlet";
 import { needsOutletPick, useOutlets, loadOutlets } from "@/lib/outlets";
 import { useOpname, SHIFTS, JENIS_KONDISI, type Shift, type KondisiRusak } from "@/lib/opname-store";
-import { useProduk } from "@/lib/produk-store";
+import { useProduk, groupByCategory } from "@/lib/produk-store";
 import { writeAudit } from "@/lib/audit-log";
 
 type FormQty = Record<string, string>;
@@ -160,20 +160,27 @@ export default function StokPage() {
               <p className="text-xs text-slate-400">
                 Dari {shiftLabel} · {jamWITA(latestEntry.createdAt)} · {latestEntry.recordedByName}
               </p>
-              <div className="card flush divide-y divide-black/5">
-                {PRODUK_LIST.map((p) => {
-                  const item = latestEntry.items.find((i) => i.productId === p.id);
-                  const qty = item?.qtyFisik ?? 0;
-                  return (
-                    <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <span className="text-sm font-semibold text-slate-700">{p.name}</span>
-                      <span className={`text-lg font-extrabold ${qty === 0 ? "text-slate-300" : "text-pahala-green-dark"}`}>
-                        {qty}
-                        <span className="ml-1 text-sm font-normal text-slate-400">pcs</span>
-                      </span>
+              <div className="space-y-2">
+                {groupByCategory(PRODUK_LIST).map(({ category, items }) => (
+                  <div key={category}>
+                    <p className="mb-1 px-1 text-xs font-bold uppercase tracking-wide text-slate-400">{category}</p>
+                    <div className="card flush divide-y divide-black/5">
+                      {items.map((p) => {
+                        const item = latestEntry.items.find((i) => i.productId === p.id);
+                        const qty = item?.qtyFisik ?? 0;
+                        return (
+                          <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                            <span className="text-sm font-semibold text-slate-700">{p.name}</span>
+                            <span className={`text-lg font-extrabold ${qty === 0 ? "text-slate-300" : "text-pahala-green-dark"}`}>
+                              {qty}
+                              <span className="ml-1 text-sm font-normal text-slate-400">pcs</span>
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             </>
           );
@@ -255,15 +262,21 @@ export default function StokPage() {
             ) : null;
           })()}
 
-          <div className="card flush divide-y divide-black/5">
-            {PRODUK_LIST.map((p) => {
-              const prev = getPrevEntry(activeOutletId, activeShift);
-              const prevItem = prev?.items.find((i) => i.productId === p.id);
-              const hasKondisi = !!kondisi[p.id];
-              const panelOpen = openKondisi === p.id;
-              const k = kondisi[p.id];
-              return (
-                <div key={p.id}>
+          {(() => {
+            const prevEntry = getPrevEntry(activeOutletId, activeShift);
+            return (
+              <div className="space-y-3">
+                {groupByCategory(PRODUK_LIST).map(({ category, items }) => (
+                  <div key={category}>
+                    <p className="mb-1 px-1 text-xs font-bold uppercase tracking-wide text-slate-400">{category}</p>
+                    <div className="card flush divide-y divide-black/5">
+                      {items.map((p) => {
+                        const prevItem = prevEntry?.items.find((i) => i.productId === p.id);
+                        const hasKondisi = !!kondisi[p.id];
+                        const panelOpen = openKondisi === p.id;
+                        const k = kondisi[p.id];
+                        return (
+                          <div key={p.id}>
                   {/* Baris utama qty */}
                   <div className="flex items-center gap-3 px-4 py-3">
                     <div className="min-w-0 flex-1">
@@ -364,9 +377,14 @@ export default function StokPage() {
                     </div>
                   )}
                 </div>
-              );
-            })}
-          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
 
           <button
             onClick={handleSave}

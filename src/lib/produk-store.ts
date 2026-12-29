@@ -5,11 +5,24 @@ import { useSyncExternalStore } from "react";
 export type Produk = {
   id: string;
   name: string;
+  category: string; // nama kategori, e.g. "Roti Mucil"
   unit: string;
   shelfLifeDays: number; // berapa hari sejak produksi sebelum exp
   aktif: boolean;
   createdAt: string;
 };
+
+export type ProdukGroup = { category: string; items: Produk[] };
+
+export function groupByCategory(list: Produk[]): ProdukGroup[] {
+  const map = new Map<string, Produk[]>();
+  for (const p of list) {
+    const cat = p.category || "Lainnya";
+    if (!map.has(cat)) map.set(cat, []);
+    map.get(cat)!.push(p);
+  }
+  return Array.from(map.entries()).map(([category, items]) => ({ category, items }));
+}
 
 const SEED: Produk[] = [];
 
@@ -47,11 +60,12 @@ export function useProduk() {
   return { all, aktif };
 }
 
-export function addProduk(name: string, unit = "pcs", shelfLifeDays = 2): Produk {
+export function addProduk(name: string, category = "", unit = "pcs", shelfLifeDays = 2): Produk {
   const list = load();
   const item: Produk = {
     id: `p-${Date.now()}`,
     name: name.trim(),
+    category: category.trim(),
     unit,
     shelfLifeDays,
     aktif: true,
@@ -61,7 +75,7 @@ export function addProduk(name: string, unit = "pcs", shelfLifeDays = 2): Produk
   return item;
 }
 
-export function updateProduk(id: string, patch: Partial<Pick<Produk, "name" | "unit" | "shelfLifeDays">>) {
+export function updateProduk(id: string, patch: Partial<Pick<Produk, "name" | "category" | "unit" | "shelfLifeDays">>) {
   save(load().map((p) => (p.id === id ? { ...p, ...patch } : p)));
 }
 

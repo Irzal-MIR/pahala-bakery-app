@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChefHat, Plus, X, ChevronDown, Clock, Bean } from "lucide-react";
 import { useProduksi, type AlokasiOutlet } from "@/lib/produksi-store";
-import { useProduk } from "@/lib/produk-store";
+import { useProduk, groupByCategory } from "@/lib/produk-store";
 import { loadOutlets } from "@/lib/outlets";
 import { useCurrentUser } from "@/lib/users-store";
 import { writeAudit } from "@/lib/audit-log";
@@ -133,8 +133,12 @@ function FormProduksi({ onClose, onSave }: { onClose: () => void; onSave: (data:
                 className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 pr-10 font-semibold text-pahala-green-dark focus:border-pahala-green focus:outline-none"
               >
                 <option value="">-- Pilih produk --</option>
-                {PRODUK_LIST.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
+                {groupByCategory(PRODUK_LIST).map(({ category, items }) => (
+                  <optgroup key={category} label={category}>
+                    {items.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

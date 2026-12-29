@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Package, Pencil, Check, X, Eye, EyeOff, MapPin, Upload, Download } from "lucide-react";
-import { useProduk, addProduk, updateProduk, toggleProdukAktif } from "@/lib/produk-store";
+import { useProduk, addProduk, updateProduk, toggleProdukAktif, groupByCategory } from "@/lib/produk-store";
 import type { Produk } from "@/lib/produk-store";
 import { useOutlets, addOutlet, updateOutlet, toggleOutletAktif } from "@/lib/outlet-store";
 import type { OutletData } from "@/lib/outlet-store";
@@ -18,7 +18,7 @@ function RowProduk({ p, onEdit }: { p: Produk; onEdit: (p: Produk) => void }) {
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-slate-700">{p.name}</p>
-          <p className="text-xs text-slate-400">{p.unit}</p>
+          <p className="text-xs text-slate-400">{p.unit} · tahan {p.shelfLifeDays}h</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {p.aktif ? (
@@ -55,11 +55,14 @@ function RowProduk({ p, onEdit }: { p: Produk; onEdit: (p: Produk) => void }) {
 function ModalProduk({
   editing,
   onClose,
+  existingCategories,
 }: {
   editing: Produk | null;
   onClose: () => void;
+  existingCategories: string[];
 }) {
   const [name, setName] = useState(editing?.name ?? "");
+  const [category, setCategory] = useState(editing?.category ?? "");
   const [unit, setUnit] = useState(editing?.unit ?? "pcs");
   const [shelf, setShelf] = useState(String(editing?.shelfLifeDays ?? 2));
   const [err, setErr] = useState("");
@@ -71,9 +74,9 @@ function ModalProduk({
     if (!trimmed) { setErr("Nama produk wajib diisi"); return; }
     const days = Math.max(1, parseInt(shelf) || 2);
     if (isEdit) {
-      updateProduk(editing.id, { name: trimmed, unit, shelfLifeDays: days });
+      updateProduk(editing.id, { name: trimmed, category: category.trim(), unit, shelfLifeDays: days });
     } else {
-      addProduk(trimmed, unit, days);
+      addProduk(trimmed, category.trim(), unit, days);
     }
     onClose();
   }
@@ -90,16 +93,32 @@ function ModalProduk({
           </button>
         </div>
 
+        <datalist id="kategori-list">
+          {existingCategories.map((c) => <option key={c} value={c} />)}
+        </datalist>
+
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-sm font-semibold text-slate-600">Nama Produk</label>
+            <label className="mb-1 block text-sm font-semibold text-slate-600">Kategori</label>
+            <input
+              type="text"
+              list="kategori-list"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="cth. Roti Mucil"
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-pahala-green focus:outline-none"
+              autoFocus
+            />
+            <p className="mt-1 text-xs text-slate-400">Ketik atau pilih kategori yang sudah ada</p>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-slate-600">Nama Varian / Produk</label>
             <input
               type="text"
               value={name}
               onChange={(e) => { setName(e.target.value); setErr(""); }}
-              placeholder="cth. Roti Sobek Kacang"
+              placeholder="cth. Mucil Coklat"
               className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-pahala-green focus:outline-none"
-              autoFocus
             />
             {err && <p className="mt-1 text-xs text-red-500">{err}</p>}
           </div>
@@ -253,8 +272,8 @@ export default function MasterPage() {
 
   // ── Export Produk ──────────────────────────────────────────────
   function exportProduk() {
-    const rows: (string | number)[][] = [["nama", "satuan", "tahan_hari"]];
-    allProduk.forEach((p) => rows.push([p.name, p.unit, p.shelfLifeDays]));
+    const rows: (string | number)[][] = [["kategori", "nama", "satuan", "tahan_hari"]];
+    allProduk.forEach((p) => rows.push([p.category || "", p.name, p.unit, p.shelfLifeDays]));
     downloadCSV("pahala_produk.csv", rows);
   }
 
@@ -269,15 +288,22 @@ export default function MasterPage() {
       const text = ev.target?.result as string;
       const rows = parseCSV(text);
       // Deteksi header: baris pertama yang mengandung kata "nama"
-      const startIdx = rows[0]?.[0]?.toLowerCase().includes("nama") ? 1 : 0;
+      // Deteksi apakah ada kolom kategori (header lama: nama,satuan,tahan_hari; baru: kategori,nama,satuan,tahan_hari)
+      const hasKategori = rows[0]?.[0]?.toLowerCase().includes("kategori");
+      const startIdx = (rows[0]?.[0]?.toLowerCase().includes("nama") || hasKategori) ? 1 : 0;
       let ok = 0, skip = 0;
       const existing = new Set(allProduk.map((p) => p.name.toLowerCase()));
       for (let i = startIdx; i < rows.length; i++) {
-        const [nama = "", satuan = "pcs", tahanStr = "2"] = rows[i];
+        let kategori = "", nama = "", satuan = "pcs", tahanStr = "2";
+        if (hasKategori) {
+          [kategori = "", nama = "", satuan = "pcs", tahanStr = "2"] = rows[i];
+        } else {
+          [nama = "", satuan = "pcs", tahanStr = "2"] = rows[i];
+        }
         if (!nama) { skip++; continue; }
         if (existing.has(nama.toLowerCase())) { skip++; continue; }
         const tahan = Math.max(1, parseInt(tahanStr) || 2);
-        addProduk(nama, satuan || "pcs", tahan);
+        addProduk(nama, kategori, satuan || "pcs", tahan);
         existing.add(nama.toLowerCase());
         ok++;
       }
@@ -344,6 +370,8 @@ export default function MasterPage() {
 
   const aktifProduk = allProduk.filter((p) => p.aktif);
   const nonaktifProduk = allProduk.filter((p) => !p.aktif);
+  const existingCategories = [...new Set(allProduk.map((p) => p.category).filter(Boolean))];
+  const groupedAktif = groupByCategory(aktifProduk);
   const aktifOutlet = allOutlet.filter((o) => o.aktif);
   const nonaktifOutlet = allOutlet.filter((o) => !o.aktif);
 
@@ -390,9 +418,16 @@ export default function MasterPage() {
         {aktifProduk.length === 0 ? (
           <div className="card py-8 text-center text-sm text-slate-400">Belum ada produk aktif.</div>
         ) : (
-          <div className="card flush divide-y divide-black/5">
-            {aktifProduk.map((p) => (
-              <RowProduk key={p.id} p={p} onEdit={(x) => setEditing(x)} />
+          <div className="space-y-3">
+            {groupedAktif.map(({ category, items }) => (
+              <div key={category}>
+                <p className="mb-1 px-1 text-xs font-bold uppercase tracking-wide text-slate-400">{category}</p>
+                <div className="card flush divide-y divide-black/5">
+                  {items.map((p) => (
+                    <RowProduk key={p.id} p={p} onEdit={(x) => setEditing(x)} />
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -465,6 +500,7 @@ export default function MasterPage() {
         <ModalProduk
           editing={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
+          existingCategories={existingCategories}
         />
       )}
 
