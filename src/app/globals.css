@@ -50,7 +50,7 @@ body { background:var(--bg); color:var(--ink); font-family:var(--font-inter), sy
 
 .mhead { background:#fff; border-bottom:1px solid var(--line); }
 .bnav { background:#fff; border-top:1px solid var(--line); }
-.bn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.2rem; min-height:58px; font-size:11px; font-weight:700; color:var(--muted); }
+.bn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.2rem; min-height:58px; font-size:11px; font-weight:700; color:var(--muted); text-align:center; line-height:1.2; }
 .bn.on { background:var(--brand); color:#fff; border-radius:.75rem; }
 .brand-name { font-weight:800; color:var(--ink); }
 
