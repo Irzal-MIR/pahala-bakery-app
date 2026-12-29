@@ -101,7 +101,7 @@ export default function LaporanPage() {
   const toEff   = fromDate <= toDate ? toDate   : fromDate;
 
   const totalDays = daysBetween(fromEff, toEff);
-  const usePerDay = totalDays <= 35; // ≤35 hari → grafik per hari, lebih → per bulan
+  const usePerDay = totalDays <= 7; // ≤7 hari → grafik per hari, lebih → per bulan
 
   // Filter data
   const produksiFiltered = semProduksi.filter((e) =>
