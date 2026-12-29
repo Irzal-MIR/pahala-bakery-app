@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
-import { subscribeAuth, DEFAULT_PIN } from "./auth-store";
+import { DEFAULT_PIN } from "./auth-store";
 import type { RoleId } from "./roles";
 import { DEFAULT_PERMS, type PermId } from "./permissions";
 
