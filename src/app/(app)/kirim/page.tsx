@@ -184,7 +184,7 @@ function SelesaiCard({ rec, onBatal }: {
           </p>
           <p className="text-xs text-slate-400">oleh {rec.diterima}</p>
           {rec.keterangan && (
-            <p className="mt-1 text-xs italic text-slate-400">"{rec.keterangan}"</p>
+            <p className="mt-1 text-xs italic text-slate-400">&quot;{rec.keterangan}&quot;</p>
           )}
         </div>
         <div className="shrink-0 text-right">

@@ -16,12 +16,6 @@ function jamWITA(iso: string) {
   });
 }
 
-function tanggalWITA(iso: string) {
-  return new Date(iso).toLocaleString("id-ID", {
-    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Makassar",
-  });
-}
-
 // ─── Badge nasib ──────────────────────────────────────────────────────────────
 const NASIB_STYLE: Record<Nasib, string> = {
   BUANG:   "bg-red-50 text-red-600 border-red-200",
@@ -52,7 +46,7 @@ function TarikanCard({ entry, onRemove }: { entry: TarikanEntry; onRemove: () =>
             {entry.outletName} · {jamWITA(entry.createdAt)} oleh {entry.recordedByName}
           </p>
           {entry.keterangan && (
-            <p className="mt-1 text-xs italic text-slate-400">"{entry.keterangan}"</p>
+            <p className="mt-1 text-xs italic text-slate-400">&quot;{entry.keterangan}&quot;</p>
           )}
         </div>
         <div className="shrink-0 text-right">

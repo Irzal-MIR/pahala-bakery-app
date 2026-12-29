@@ -4,7 +4,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { UserCircle, KeyRound, CheckCircle2, ChevronRight, LogOut } from "lucide-react";
 import { useCurrentUser, useUsers } from "@/lib/users-store";
-import { checkPin, setPin, DEFAULT_PIN, logout } from "@/lib/auth-store";
+import { checkPin, setPin, logout } from "@/lib/auth-store";
 import { roleOf } from "@/lib/roles";
 import PageHeader from "@/components/PageHeader";
 

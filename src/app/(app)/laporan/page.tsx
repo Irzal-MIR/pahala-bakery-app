@@ -12,10 +12,6 @@ import { useCurrentUser } from "@/lib/users-store";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function todayWITA(): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(new Date());
-}
-
 function nowWITA() {
   return new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Makassar" }));
 }
@@ -68,12 +64,6 @@ export default function LaporanPage() {
   const { user } = useCurrentUser();
   const router = useRouter();
 
-  useEffect(() => {
-    if (!isOwnerLevel(user.role)) router.replace("/");
-  }, [user.role, router]);
-
-  if (!isOwnerLevel(user.role)) return null;
-
   const now = nowWITA();
   const thisMonth = toYM(now);
 
@@ -84,6 +74,12 @@ export default function LaporanPage() {
   const { all: semProduksi } = useProduksi();
   const { all: semTarikan }  = useTarikan();
   const { aktif: outlets }   = useOutlets();
+
+  useEffect(() => {
+    if (!isOwnerLevel(user.role)) router.replace("/");
+  }, [user.role, router]);
+
+  if (!isOwnerLevel(user.role)) return null;
 
   const bulanOptions = allBulanOptions();
 

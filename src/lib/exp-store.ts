@@ -33,7 +33,7 @@ export function useExpDitindak() {
     isDitindak: (key: string) => set.has(key),
     toggle: (key: string) => {
       const next = new Set(load());
-      next.has(key) ? next.delete(key) : next.add(key);
+      if (next.has(key)) { next.delete(key); } else { next.add(key); }
       save(next);
     },
   };

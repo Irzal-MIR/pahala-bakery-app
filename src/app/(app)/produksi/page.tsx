@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChefHat, Plus, X, ChevronDown, Clock, Bean } from "lucide-react";
 import { useProduksi, type AlokasiOutlet } from "@/lib/produksi-store";
 import { useProduk } from "@/lib/produk-store";
-import { useOutlets, loadOutlets } from "@/lib/outlets";
+import { loadOutlets } from "@/lib/outlets";
 import { useCurrentUser } from "@/lib/users-store";
 import { writeAudit } from "@/lib/audit-log";
 import { addKonfirmasiNotif, removeByProdEntry } from "@/lib/notif-store";
