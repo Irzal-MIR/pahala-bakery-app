@@ -87,14 +87,15 @@ function GantiPin({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const baruRef = useRef<HTMLInputElement>(null);
   const konfRef = useRef<HTMLInputElement>(null);
 
-  function handleSimpan(e: React.FormEvent) {
+  async function handleSimpan(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
-    if (pinLama.length !== 6)        { setErr("PIN lama harus 6 angka"); return; }
-    if (!checkPin(user.id, pinLama)) { setErr("PIN lama salah"); return; }
-    if (pinBaru.length !== 6)        { setErr("PIN baru harus 6 angka"); return; }
-    if (pinBaru !== konfirmasi)      { setErr("Konfirmasi PIN tidak cocok"); return; }
-    setPin(user.id, pinBaru);
+    if (pinLama.length !== 6) { setErr("PIN lama harus 6 angka"); return; }
+    const pinOk = await checkPin(user.id, pinLama);
+    if (!pinOk) { setErr("PIN lama salah"); return; }
+    if (pinBaru.length !== 6)   { setErr("PIN baru harus 6 angka"); return; }
+    if (pinBaru !== konfirmasi) { setErr("Konfirmasi PIN tidak cocok"); return; }
+    await setPin(user.id, pinBaru);
     setSukses(true);
   }
 

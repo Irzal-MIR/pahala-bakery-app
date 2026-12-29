@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Pencil, Plus, RotateCcw, UserPlus, X, KeyRound } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, Download, Pencil, Plus, RotateCcw, Upload, UserPlus, X, KeyRound } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { NAV } from "@/components/nav";
 import { ROLES, roleOf, isOwnerLevel, type RoleId } from "@/lib/roles";
 import { ALL_PERMS, DEFAULT_PERMS, PERM_GROUPS, type PermId } from "@/lib/permissions";
 import { useUsers, useCurrentUser, type AppUser } from "@/lib/users-store";
 import { setPin, DEFAULT_PIN } from "@/lib/auth-store";
+import { downloadCSV, parseCSV } from "@/lib/csv-utils";
 
 type Draft = { name: string; username: string; role: RoleId; placement: string; perms: PermId[] };
 const EMPTY: Draft = { name: "", username: "", role: "CREW_OUTLET", placement: "", perms: DEFAULT_PERMS.CREW_OUTLET };
@@ -20,6 +21,50 @@ export default function PenggunaPage() {
   const [filter, setFilter] = useState<RoleId | "ALL" | "NONAKTIF">("ALL");
   const [editing, setEditing] = useState<AppUser | "new" | null>(null);
   const [resetTarget, setResetTarget] = useState<AppUser | null>(null);
+  const [importMsg, setImportMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const fileUserRef = useRef<HTMLInputElement>(null);
+
+  function showMsg(type: "ok" | "err", text: string) {
+    setImportMsg({ type, text });
+    setTimeout(() => setImportMsg(null), 5000);
+  }
+
+  const VALID_ROLES = new Set(ROLES.map((r) => r.id));
+
+  function exportUsers() {
+    const rows: (string | number)[][] = [["nama", "username", "peran", "penempatan"]];
+    users.forEach((u) => rows.push([u.name, u.username, u.role, u.placement]));
+    downloadCSV("pahala_pengguna.csv", rows);
+  }
+
+  function handleImportUsers(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!fileUserRef.current) return;
+    fileUserRef.current.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const rows = parseCSV(text);
+      const startIdx = rows[0]?.[0]?.toLowerCase().includes("nama") ? 1 : 0;
+      let ok = 0, skip = 0;
+      const existingUsernames = new Set(users.map((u) => u.username.toLowerCase()));
+      for (let i = startIdx; i < rows.length; i++) {
+        const [nama = "", username = "", peran = "", penempatan = ""] = rows[i];
+        const uname = username.toLowerCase().replace(/\s+/g, "");
+        if (!nama || !uname) { skip++; continue; }
+        if (existingUsernames.has(uname)) { skip++; continue; }
+        const role = (VALID_ROLES.has(peran as RoleId) ? peran : "CREW_OUTLET") as RoleId;
+        add({ name: nama, username: uname, role, placement: penempatan || "-", perms: DEFAULT_PERMS[role] });
+        existingUsernames.add(uname);
+        ok++;
+      }
+      showMsg(ok > 0 ? "ok" : "err", ok > 0
+        ? `${ok} pengguna berhasil ditambahkan (PIN default: 123456)${skip > 0 ? `, ${skip} dilewati` : ""}.`
+        : `Tidak ada pengguna baru. ${skip} baris dilewati (duplikat username atau data kosong).`);
+    };
+    reader.readAsText(file, "utf-8");
+  }
 
   const aktif = users.filter((u) => u.active);
   const nonaktif = users.filter((u) => !u.active);
@@ -31,10 +76,26 @@ export default function PenggunaPage() {
 
   return (
     <>
-      <div className="mb-6 flex items-start justify-between gap-3">
+      <input ref={fileUserRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImportUsers} />
+
+      <div className="mb-4 flex items-start justify-between gap-3">
         <PageHeader title="Pengguna" desc="Kelola akun, peran, dan izin" icon={nav.icon} color={nav.color} />
-        <button className="btn shrink-0" onClick={() => setEditing("new")}><UserPlus className="h-5 w-5" /> <span className="hidden sm:inline">Tambah Pengguna</span><span className="sm:hidden">Tambah</span></button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button onClick={exportUsers} title="Export CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
+            <Download className="h-4 w-4" />
+          </button>
+          <button onClick={() => fileUserRef.current?.click()} title="Import CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
+            <Upload className="h-4 w-4" />
+          </button>
+          <button className="btn shrink-0" onClick={() => setEditing("new")}><UserPlus className="h-5 w-5" /> <span className="hidden sm:inline">Tambah Pengguna</span><span className="sm:hidden">Tambah</span></button>
+        </div>
       </div>
+
+      {importMsg && (
+        <div className={`mb-4 rounded-xl px-4 py-3 text-sm font-semibold ${importMsg.type === "ok" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+          {importMsg.text}
+        </div>
+      )}
 
       <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
         <button onClick={() => setFilter("ALL")} className={`shrink-0 rounded-full border px-3.5 py-2 text-sm font-bold ${filter === "ALL" ? "border-pahala-ink bg-pahala-ink text-white" : "border-slate-200 bg-white"}`}>
@@ -60,26 +121,30 @@ export default function PenggunaPage() {
           const r = roleOf(u.role);
           const n = isOwnerLevel(u.role) ? ALL_PERMS.length : u.perms.length;
           return (
-            <div key={u.id} className={`flex flex-wrap items-center gap-3 p-4 ${u.active ? "" : "opacity-50"}`}>
+            <div key={u.id} className={`flex items-center gap-3 p-4 ${u.active ? "" : "opacity-50"}`}>
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-base font-bold text-white" style={{ background: r.color }}>
                 {u.name.trim().charAt(0).toUpperCase()}
               </span>
-              <div className="min-w-0 flex-1 basis-40">
-                <p className="truncate font-bold">{u.name}{!u.active && <span className="ml-2 text-xs font-semibold text-slate-400">nonaktif</span>}</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="truncate font-bold">{u.name}{!u.active && <span className="ml-2 text-xs font-semibold text-slate-400">nonaktif</span>}</p>
+                  <span className="shrink-0 rounded-md px-2 py-0.5 text-xs font-bold text-white" style={{ background: r.color }}>{r.label}</span>
+                </div>
                 <p className="truncate text-sm muted">@{u.username}{u.placement ? ` · ${u.placement}` : ""} · {n} dari {ALL_PERMS.length} izin</p>
               </div>
-              <span className="rounded-md px-2.5 py-1 text-xs font-bold text-white" style={{ background: r.color }}>{r.label}</span>
-              {isOwner && u.id !== currentUser.id && (
-                <button
-                  aria-label={`Reset PIN ${u.name}`}
-                  onClick={() => setResetTarget(u)}
-                  title="Reset PIN ke 123456"
-                  className="grid h-11 w-11 place-items-center rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 active:scale-95"
-                >
-                  <KeyRound className="h-4 w-4" />
-                </button>
-              )}
-              <button aria-label={`Ubah ${u.name}`} onClick={() => setEditing(u)} className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600 active:scale-95"><Pencil className="h-4 w-4" /></button>
+              <div className="flex shrink-0 items-center gap-2">
+                {isOwner && u.id !== currentUser.id && (
+                  <button
+                    aria-label={`Reset PIN ${u.name}`}
+                    onClick={() => setResetTarget(u)}
+                    title="Reset PIN ke 123456"
+                    className="grid h-10 w-10 place-items-center rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 active:scale-95"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </button>
+                )}
+                <button aria-label={`Ubah ${u.name}`} onClick={() => setEditing(u)} className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-slate-600 active:scale-95"><Pencil className="h-4 w-4" /></button>
+              </div>
             </div>
           );
         })}

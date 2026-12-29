@@ -14,7 +14,7 @@ export type PendingKonfirmasi = {
   jamCatat: string; // ISO timestamp
 };
 
-const KEY = "pahala_notif_v1";
+const KEY = "pahala_notif_v2";
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -52,7 +52,8 @@ export function removeByProdEntry(prodEntryId: string) {
 }
 
 const snap = () => load();
-const serverSnap = () => [] as PendingKonfirmasi[];
+const EMPTY_NOTIF: PendingKonfirmasi[] = [];
+const serverSnap = () => EMPTY_NOTIF;
 
 export function useKonfirmasiNotif(outletId?: string) {
   const all = useSyncExternalStore(subscribe, snap, serverSnap);

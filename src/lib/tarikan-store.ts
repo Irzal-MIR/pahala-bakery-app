@@ -24,7 +24,8 @@ export type TarikanEntry = {
   createdAt: string;
 };
 
-const KEY = "pahala_tarikan_v1";
+const KEY = "pahala_tarikan_v2";
+const EMPTY_TARIKAN: TarikanEntry[] = [];
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -55,7 +56,7 @@ const newId = () =>
     : `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function useTarikan() {
-  const all = useSyncExternalStore(subscribe, load, () => [] as TarikanEntry[]);
+  const all = useSyncExternalStore(subscribe, load, () => EMPTY_TARIKAN);
   const today = todayWITA();
   return {
     all,

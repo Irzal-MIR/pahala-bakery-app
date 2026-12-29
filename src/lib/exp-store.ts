@@ -3,7 +3,8 @@
 import { useSyncExternalStore } from "react";
 
 // ID = `${prodEntryId}::${outletId}` — entry produksi + outlet yang sudah ditindak
-const KEY = "pahala_exp_ditindak_v1";
+const KEY = "pahala_exp_ditindak_v2";
+const EMPTY_SET = new Set<string>();
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -28,7 +29,7 @@ function save(s: Set<string>) {
 }
 
 export function useExpDitindak() {
-  const set = useSyncExternalStore(subscribe, load, () => new Set<string>());
+  const set = useSyncExternalStore(subscribe, load, () => EMPTY_SET);
   return {
     isDitindak: (key: string) => set.has(key),
     toggle: (key: string) => {

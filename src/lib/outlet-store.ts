@@ -9,13 +9,9 @@ export type OutletData = {
   createdAt: string;
 };
 
-const SEED: OutletData[] = [
-  { id: "outlet-a", name: "Outlet A", aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "outlet-b", name: "Outlet B", aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "outlet-c", name: "Outlet C", aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-];
+const SEED: OutletData[] = [];
 
-const KEY = "pahala_outlets_v1";
+const KEY = "pahala_outlets_v2";
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };

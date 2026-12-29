@@ -27,7 +27,8 @@ export type AuditEntry = {
   entityId?: string;
 };
 
-const KEY = "pahala_audit_v1";
+const KEY = "pahala_audit_v2";
+const EMPTY_AUDIT: AuditEntry[] = [];
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -57,6 +58,6 @@ export function writeAudit(entry: Omit<AuditEntry, "id" | "timestamp">) {
 }
 
 export function useAuditLog() {
-  const all = useSyncExternalStore(subscribe, load, () => [] as AuditEntry[]);
+  const all = useSyncExternalStore(subscribe, load, () => EMPTY_AUDIT);
   return { all };
 }

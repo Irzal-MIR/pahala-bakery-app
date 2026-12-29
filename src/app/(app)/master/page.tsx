@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { Plus, Package, Pencil, Check, X, Eye, EyeOff, MapPin } from "lucide-react";
+import { Plus, Package, Pencil, Check, X, Eye, EyeOff, MapPin, Upload, Download } from "lucide-react";
 import { useProduk, addProduk, updateProduk, toggleProdukAktif } from "@/lib/produk-store";
 import type { Produk } from "@/lib/produk-store";
 import { useOutlets, addOutlet, updateOutlet, toggleOutletAktif } from "@/lib/outlet-store";
 import type { OutletData } from "@/lib/outlet-store";
 import { useCurrentUser } from "@/lib/users-store";
 import { hasAny } from "@/lib/permissions";
+import { downloadCSV, parseCSV } from "@/lib/csv-utils";
 
 function RowProduk({ p, onEdit }: { p: Produk; onEdit: (p: Produk) => void }) {
   const [konfirmasi, setKonfirmasi] = useState(false);
@@ -241,6 +242,86 @@ export default function MasterPage() {
   const { all: allOutlet } = useOutlets();
   const [editing, setEditing] = useState<Produk | null | "new">(null);
   const [editingOutlet, setEditingOutlet] = useState<OutletData | null | "new">(null);
+  const [importMsg, setImportMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const fileProdukRef = useRef<HTMLInputElement>(null);
+  const fileOutletRef = useRef<HTMLInputElement>(null);
+
+  function showMsg(type: "ok" | "err", text: string) {
+    setImportMsg({ type, text });
+    setTimeout(() => setImportMsg(null), 4000);
+  }
+
+  // ── Export Produk ──────────────────────────────────────────────
+  function exportProduk() {
+    const rows: (string | number)[][] = [["nama", "satuan", "tahan_hari"]];
+    allProduk.forEach((p) => rows.push([p.name, p.unit, p.shelfLifeDays]));
+    downloadCSV("pahala_produk.csv", rows);
+  }
+
+  // ── Import Produk ──────────────────────────────────────────────
+  function handleImportProduk(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!fileProdukRef.current) return;
+    fileProdukRef.current.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const rows = parseCSV(text);
+      // Deteksi header: baris pertama yang mengandung kata "nama"
+      const startIdx = rows[0]?.[0]?.toLowerCase().includes("nama") ? 1 : 0;
+      let ok = 0, skip = 0;
+      const existing = new Set(allProduk.map((p) => p.name.toLowerCase()));
+      for (let i = startIdx; i < rows.length; i++) {
+        const [nama = "", satuan = "pcs", tahanStr = "2"] = rows[i];
+        if (!nama) { skip++; continue; }
+        if (existing.has(nama.toLowerCase())) { skip++; continue; }
+        const tahan = Math.max(1, parseInt(tahanStr) || 2);
+        addProduk(nama, satuan || "pcs", tahan);
+        existing.add(nama.toLowerCase());
+        ok++;
+      }
+      showMsg(ok > 0 ? "ok" : "err", ok > 0
+        ? `${ok} produk berhasil ditambahkan${skip > 0 ? `, ${skip} dilewati (duplikat/kosong)` : ""}.`
+        : `Tidak ada produk baru. ${skip} baris dilewati (duplikat atau nama kosong).`);
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  // ── Export Outlet ──────────────────────────────────────────────
+  function exportOutlet() {
+    const rows: (string | number)[][] = [["nama"]];
+    allOutlet.forEach((o) => rows.push([o.name]));
+    downloadCSV("pahala_outlet.csv", rows);
+  }
+
+  // ── Import Outlet ──────────────────────────────────────────────
+  function handleImportOutlet(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!fileOutletRef.current) return;
+    fileOutletRef.current.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const rows = parseCSV(text);
+      const startIdx = rows[0]?.[0]?.toLowerCase().includes("nama") ? 1 : 0;
+      let ok = 0, skip = 0;
+      const existing = new Set(allOutlet.map((o) => o.name.toLowerCase()));
+      for (let i = startIdx; i < rows.length; i++) {
+        const [nama = ""] = rows[i];
+        if (!nama) { skip++; continue; }
+        if (existing.has(nama.toLowerCase())) { skip++; continue; }
+        addOutlet(nama);
+        existing.add(nama.toLowerCase());
+        ok++;
+      }
+      showMsg(ok > 0 ? "ok" : "err", ok > 0
+        ? `${ok} outlet berhasil ditambahkan${skip > 0 ? `, ${skip} dilewati (duplikat/kosong)` : ""}.`
+        : `Tidak ada outlet baru. ${skip} baris dilewati.`);
+    };
+    reader.readAsText(file, "utf-8");
+  }
 
   const canAccess = hasAny(user, ["master.produk", "master.lokasi"]);
   const canLokasi = hasAny(user, ["master.lokasi"]);
@@ -270,18 +351,37 @@ export default function MasterPage() {
     <div className="page-content space-y-8">
       <h1 className="h-title text-2xl md:text-3xl">Master Data</h1>
 
+      {/* Toast import */}
+      {importMsg && (
+        <div className={`rounded-xl px-4 py-3 text-sm font-semibold ${importMsg.type === "ok" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+          {importMsg.text}
+        </div>
+      )}
+
+      {/* Hidden file inputs */}
+      <input ref={fileProdukRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImportProduk} />
+      <input ref={fileOutletRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImportOutlet} />
+
       {/* ── Produk ─────────────────────────────────────────────── */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="sec-title flex items-center gap-2 mb-0">
             <Package className="h-4 w-4 text-pahala-green" /> Produk
           </h2>
-          <button
-            onClick={() => setEditing("new")}
-            className="btn-primary flex items-center gap-1.5 text-sm py-1.5"
-          >
-            <Plus className="h-4 w-4" /> Tambah
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={exportProduk} title="Export CSV" className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100">
+              <Download className="h-4 w-4" />
+            </button>
+            <button onClick={() => fileProdukRef.current?.click()} title="Import CSV" className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100">
+              <Upload className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setEditing("new")}
+              className="btn-primary flex items-center gap-1.5 text-sm py-1.5"
+            >
+              <Plus className="h-4 w-4" /> Tambah
+            </button>
+          </div>
         </div>
         <p className="text-xs text-slate-400 -mt-1">
           Produk aktif muncul di semua form produksi, kirim, dan opname.
@@ -311,12 +411,20 @@ export default function MasterPage() {
           <h2 className="sec-title flex items-center gap-2 mb-0">
             <MapPin className="h-4 w-4 text-pahala-indigo" /> Lokasi / Toko
           </h2>
-          <button
-            onClick={() => setEditingOutlet("new")}
-            className="btn-primary flex items-center gap-1.5 text-sm py-1.5"
-          >
-            <Plus className="h-4 w-4" /> Tambah
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={exportOutlet} title="Export CSV" className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100">
+              <Download className="h-4 w-4" />
+            </button>
+            <button onClick={() => fileOutletRef.current?.click()} title="Import CSV" className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100">
+              <Upload className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setEditingOutlet("new")}
+              className="btn-primary flex items-center gap-1.5 text-sm py-1.5"
+            >
+              <Plus className="h-4 w-4" /> Tambah
+            </button>
+          </div>
         </div>
         <p className="text-xs text-slate-400 -mt-1">
           Outlet aktif muncul di form kirim, tarikan, dan opname.

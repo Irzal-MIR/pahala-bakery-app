@@ -35,7 +35,8 @@ export const PRODUK_LIST = [
   { id: "p-07", name: "Bolu Kukus" },
 ];
 
-const KEY = "pahala_produksi_v1";
+const KEY = "pahala_produksi_v2";
+const EMPTY_PROD: ProdEntry[] = [];
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -67,7 +68,7 @@ const newId = () =>
     : `pe-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function useProduksi() {
-  const all = useSyncExternalStore(subscribe, load, () => [] as ProdEntry[]);
+  const all = useSyncExternalStore(subscribe, load, () => EMPTY_PROD);
   const today = todayWITA();
   return {
     all,

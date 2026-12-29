@@ -18,25 +18,26 @@ export default function LoginPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      const s = localStorage.getItem("pahala_session_v1");
+      const s = localStorage.getItem("pahala_session_v2");
       if (s) router.replace("/");
     } catch {}
   }, [router]);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     if (!username.trim()) { setErr("Masukkan username"); return; }
     if (pin.length !== 6)  { setErr("PIN harus 6 angka"); return; }
 
     setLoading(true);
-    const users = loadUsers();
+    const users = await loadUsers();
     const user  = users.find(
       (u) => u.active && u.username.toLowerCase() === username.trim().toLowerCase()
     );
 
     if (!user) { setErr("Username tidak ditemukan"); setLoading(false); return; }
-    if (!checkPin(user.id, pin)) { setErr("PIN salah"); setLoading(false); setPin(""); pinRef.current?.focus(); return; }
+    const pinOk = await checkPin(user.id, pin);
+    if (!pinOk) { setErr("PIN salah"); setLoading(false); setPin(""); pinRef.current?.focus(); return; }
 
     login(user.id);
     router.replace("/");

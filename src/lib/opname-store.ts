@@ -43,7 +43,8 @@ export type OpnameEntry = {
   createdAt: string;
 };
 
-const KEY = "pahala_opname_v1";
+const KEY = "pahala_opname_v2";
+const EMPTY_OPNAME: OpnameEntry[] = [];
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
@@ -74,7 +75,7 @@ const newId = () =>
     : `op-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function useOpname() {
-  const all = useSyncExternalStore(subscribe, load, () => [] as OpnameEntry[]);
+  const all = useSyncExternalStore(subscribe, load, () => EMPTY_OPNAME);
   const today = todayWITA();
   const todayAll = all.filter((e) => e.tanggal === today);
 

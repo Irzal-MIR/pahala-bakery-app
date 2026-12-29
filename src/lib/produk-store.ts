@@ -11,17 +11,9 @@ export type Produk = {
   createdAt: string;
 };
 
-const SEED: Produk[] = [
-  { id: "p-01", name: "Roti Sobek Coklat", unit: "pcs", shelfLifeDays: 2, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-02", name: "Roti Sobek Keju",   unit: "pcs", shelfLifeDays: 2, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-03", name: "Donat Gula",         unit: "pcs", shelfLifeDays: 2, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-04", name: "Donat Coklat",       unit: "pcs", shelfLifeDays: 2, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-05", name: "Croissant",           unit: "pcs", shelfLifeDays: 1, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-06", name: "Roti Tawar",         unit: "pcs", shelfLifeDays: 3, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-  { id: "p-07", name: "Bolu Kukus",         unit: "pcs", shelfLifeDays: 2, aktif: true, createdAt: "2024-01-01T00:00:00.000Z" },
-];
+const SEED: Produk[] = [];
 
-const KEY = "pahala_produk_v1";
+const KEY = "pahala_produk_v2";
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };

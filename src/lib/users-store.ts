@@ -1,6 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "./supabase";
+import { subscribeAuth, DEFAULT_PIN } from "./auth-store";
 import type { RoleId } from "./roles";
 import { DEFAULT_PERMS, type PermId } from "./permissions";
 
@@ -9,78 +11,148 @@ export type AppUser = {
   name: string;
   username: string;
   role: RoleId;
-  placement: string; // penempatan: Central Kitchen / outlet
-  perms: PermId[]; // izin tugas, dipilih Owner
+  placement: string;
+  perms: PermId[];
   active: boolean;
 };
 
-// SEMENTARA: disimpan di browser (localStorage). Diganti Supabase (tabel profiles) di tahap berikutnya.
-const KEY = "pahala_users_v1";
-const SEED: AppUser[] = [
-  { id: "seed-owner",        name: "Pak Irzal",   username: "irzal",   role: "SUPER_ADMIN",        placement: "Semua lokasi",  perms: DEFAULT_PERMS.SUPER_ADMIN,        active: true },
-  { id: "seed-kcrew",        name: "Ahmad KC",    username: "ahmad",   role: "KEPALA_CREW",         placement: "Central Kitchen", perms: DEFAULT_PERMS.KEPALA_CREW,       active: true },
-  { id: "seed-kbaker",       name: "Budi Baker",  username: "budi",    role: "KEPALA_BAKER",        placement: "Central Kitchen", perms: DEFAULT_PERMS.KEPALA_BAKER,      active: true },
-  { id: "seed-asstbaker",    name: "Rina Asst",   username: "rina",    role: "ASST_KEPALA_BAKER",   placement: "Central Kitchen", perms: DEFAULT_PERMS.ASST_KEPALA_BAKER, active: true },
-  { id: "seed-crew1",        name: "Siti Crew",   username: "siti",    role: "CREW_OUTLET",         placement: "Outlet A",     perms: DEFAULT_PERMS.CREW_OUTLET,        active: true },
-];
+const SEED: AppUser = {
+  id: "seed-owner",
+  name: "Pak Irzal",
+  username: "irzal",
+  role: "SUPER_ADMIN",
+  placement: "Semua lokasi",
+  perms: DEFAULT_PERMS.SUPER_ADMIN,
+  active: true,
+};
 
-// crypto.randomUUID hanya ada di koneksi aman (https/localhost); cadangan untuk akses lewat alamat IP
-const newId = () =>
-  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+// ── Module-level cache (dibagi semua hook) ────────────────────────────────────
 
-const SERVER_USERS: AppUser[] = [];
-let cache: AppUser[] | null = null;
-const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+let _cache: AppUser[] | null = null;
+const _subs = new Set<(users: AppUser[]) => void>();
 
-export function load(): AppUser[] {
-  if (cache) return cache;
-  let stored: AppUser[] = [];
-  try { const s = localStorage.getItem(KEY); if (s) stored = JSON.parse(s); } catch {}
-  // Merge: seed users always present, localStorage users override/extend
-  const seedById = new Map(SEED.map((u) => [u.id, u]));
-  const storedIds = new Set(stored.map((u) => u.id));
-  const merged = [
-    // Stored users, with role synced from seed if the user exists in seed (seed role is authoritative)
-    ...stored.map((u) => seedById.has(u.id) ? { ...u, role: seedById.get(u.id)!.role } : u),
-    ...SEED.filter((u) => !storedIds.has(u.id)),
-  ];
-  // Deduplicate by username — keep first occurrence (localStorage takes precedence over seed)
-  const seenUsernames = new Set<string>();
-  const deduped = merged.filter((u) => {
-    if (seenUsernames.has(u.username)) return false;
-    seenUsernames.add(u.username);
-    return true;
-  });
-  cache = deduped.map((u) => ({ ...u, perms: u.perms ?? DEFAULT_PERMS[u.role] }));
-  return cache;
-}
-function persist(next: AppUser[]) {
-  cache = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
-  emit();
-}
-
-export function useUsers() {
-  const users = useSyncExternalStore(subscribe, load, () => SERVER_USERS);
+function mapRow(row: Record<string, unknown>): AppUser {
+  const role = row.role as RoleId;
   return {
-    users,
-    ready: users !== SERVER_USERS,
-    add: (u: Omit<AppUser, "id" | "active">) => persist([...load(), { ...u, id: newId(), active: true }]),
-    update: (id: string, patch: Partial<AppUser>) => persist(load().map((u) => (u.id === id ? { ...u, ...patch } : u))),
+    id:        row.id as string,
+    name:      row.name as string,
+    username:  row.username as string,
+    role,
+    placement: (row.placement as string) ?? "",
+    perms:     (row.perms as PermId[]) ?? DEFAULT_PERMS[role],
+    active:    row.active as boolean,
   };
 }
 
-const SESSION_KEY = "pahala_session_v1";
-const sessionSnap = () => { try { const s = localStorage.getItem(SESSION_KEY); if (!s) return ""; return (JSON.parse(s) as { userId: string }).userId; } catch { return ""; } };
+async function fetchAll(): Promise<AppUser[]> {
+  const { data, error } = await supabase.from("app_users").select("*").order("created_at");
+  if (error || !data) return _cache ?? [SEED];
+  return data.map(mapRow);
+}
+
+function notifySubs(users: AppUser[]) {
+  _subs.forEach((f) => f(users));
+}
+
+// Realtime subscription tunggal (satu per session browser)
+let _realtimeReady = false;
+function ensureRealtime() {
+  if (_realtimeReady || typeof window === "undefined") return;
+  _realtimeReady = true;
+  supabase
+    .channel("app_users_global")
+    .on("postgres_changes", { event: "*", schema: "public", table: "app_users" }, async () => {
+      const data = await fetchAll();
+      _cache = data;
+      notifySubs(data);
+    })
+    .subscribe();
+}
+
+// ── load() — dipakai halaman login ───────────────────────────────────────────
+
+export async function load(): Promise<AppUser[]> {
+  if (_cache) return _cache;
+  const users = await fetchAll();
+  _cache = users;
+  return users;
+}
+
+// ── useUsers() ────────────────────────────────────────────────────────────────
+
+const newId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+export function useUsers() {
+  const [users, setUsers] = useState<AppUser[]>(_cache ?? []);
+  const [ready, setReady] = useState(_cache !== null);
+
+  useEffect(() => {
+    ensureRealtime();
+
+    // Load awal
+    fetchAll().then((data) => {
+      _cache = data;
+      setUsers(data);
+      setReady(true);
+    });
+
+    // Dengarkan perubahan dari hook lain
+    const handler = (data: AppUser[]) => setUsers(data);
+    _subs.add(handler);
+    return () => { _subs.delete(handler); };
+  }, []);
+
+  const add = useCallback(async (u: Omit<AppUser, "id" | "active">) => {
+    const id = newId();
+    await supabase.from("app_users").insert({ ...u, id, active: true });
+    await supabase.from("app_pins").insert({ user_id: id, pin: DEFAULT_PIN });
+    const data = await fetchAll();
+    _cache = data;
+    setUsers(data);
+    notifySubs(data);
+  }, []);
+
+  const update = useCallback(async (id: string, patch: Partial<AppUser>) => {
+    await supabase.from("app_users").update(patch).eq("id", id);
+    const data = await fetchAll();
+    _cache = data;
+    setUsers(data);
+    notifySubs(data);
+  }, []);
+
+  return { users, ready, add, update };
+}
+
+// ── useCurrentUser() ──────────────────────────────────────────────────────────
+
+const SESSION_KEY = "pahala_session_v2";
+
+function readUserId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const s = localStorage.getItem(SESSION_KEY);
+    return s ? (JSON.parse(s) as { userId: string }).userId : "";
+  } catch { return ""; }
+}
 
 export function useCurrentUser() {
   const { users, ready } = useUsers();
-  const userId = useSyncExternalStore(subscribe, sessionSnap, () => "");
+  const [userId, setUserId] = useState(readUserId);
+
+  useEffect(() => {
+    // Update saat login/logout
+    const handler = () => setUserId(readUserId());
+    window.addEventListener("pahala-auth", handler);
+    return () => window.removeEventListener("pahala-auth", handler);
+  }, []);
+
   const user =
     users.find((u) => u.id === userId && u.active) ??
     users.find((u) => (u.role === "SUPER_ADMIN" || u.role === "OWNER") && u.active) ??
-    SEED[0];
+    SEED;
+
   return { user, ready };
 }
