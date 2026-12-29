@@ -13,50 +13,63 @@ import { useProduk } from "@/lib/produk-store";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function nowWITA() {
-  return new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Makassar" }));
+function todayWITA(): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(new Date());
 }
 
-// YYYY-MM dari Date
-function toYM(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+function firstOfMonth(monthsAgo = 0): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - monthsAgo, 1);
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(d).slice(0, 8) + "01";
 }
 
-// Label bulan: "Jan 2026"
-function labelBulan(ym: string): string {
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n + 1);
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(d);
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86400000) + 1;
+}
+
+function labelTanggal(yyyymmdd: string): string {
+  const [y, m, d] = yyyymmdd.split("-");
+  return new Date(Number(y), Number(m) - 1, Number(d)).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+}
+
+function labelBulanYM(ym: string): string {
   const [y, m] = ym.split("-");
   return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("id-ID", { month: "short", year: "numeric" });
 }
 
-// Semua bulan dari startYM sampai endYM inklusif
-function bulanRange(from: string, to: string): string[] {
+function dateRange(from: string, to: string): string[] {
   const result: string[] = [];
-  const [fy, fm] = from.split("-").map(Number);
-  const [ty, tm] = to.split("-").map(Number);
-  let y = fy, m = fm;
-  while (y < ty || (y === ty && m <= tm)) {
-    result.push(`${y}-${String(m).padStart(2, "0")}`);
-    m++;
-    if (m > 12) { m = 1; y++; }
+  const cur = new Date(from);
+  const end = new Date(to);
+  while (cur <= end) {
+    result.push(cur.toISOString().slice(0, 10));
+    cur.setDate(cur.getDate() + 1);
   }
   return result;
 }
 
-// Cek apakah tanggal (YYYY-MM-DD) ada di dalam range bulan from..to
-function inBulanRange(tanggal: string, from: string, to: string): boolean {
-  const ym = tanggal.slice(0, 7);
-  return ym >= from && ym <= to;
+function monthRange(from: string, to: string): string[] {
+  const result: string[] = [];
+  const [fy, fm] = from.slice(0, 7).split("-").map(Number);
+  const [ty, tm] = to.slice(0, 7).split("-").map(Number);
+  let y = fy, m = fm;
+  while (y < ty || (y === ty && m <= tm)) {
+    result.push(`${y}-${String(m).padStart(2, "0")}`);
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return result;
 }
 
-// Daftar bulan dari 24 bulan lalu sampai sekarang, terbaru dulu
-function allBulanOptions(): string[] {
-  const now = nowWITA();
-  const list: string[] = [];
-  for (let i = 0; i <= 23; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    list.push(toYM(d));
-  }
-  return list; // descending
+function formatRangeLabel(from: string, to: string): string {
+  if (from === to) return labelTanggal(from);
+  const days = daysBetween(from, to);
+  return `${labelTanggal(from)} – ${labelTanggal(to)} (${days} hari)`;
 }
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
@@ -65,11 +78,10 @@ export default function LaporanPage() {
   const { user } = useCurrentUser();
   const router = useRouter();
 
-  const now = nowWITA();
-  const thisMonth = toYM(now);
+  const today = todayWITA();
 
-  const [fromYM, setFromYM] = useState(thisMonth);
-  const [toYM_,  setToYM_]  = useState(thisMonth);
+  const [fromDate, setFromDate] = useState(firstOfMonth(0));
+  const [toDate,   setToDate]   = useState(today);
   const [filterOutlet, setFilterOutlet] = useState("ALL");
   const [viewMode, setViewMode] = useState<"produk" | "kategori">("kategori");
 
@@ -84,19 +96,20 @@ export default function LaporanPage() {
 
   if (!isOwnerLevel(user.role)) return null;
 
-  const bulanOptions = allBulanOptions();
-
   // Validasi: from tidak boleh lebih besar dari to
-  const fromEff = fromYM <= toYM_ ? fromYM : toYM_;
-  const toEff   = fromYM <= toYM_ ? toYM_  : fromYM;
+  const fromEff = fromDate <= toDate ? fromDate : toDate;
+  const toEff   = fromDate <= toDate ? toDate   : fromDate;
+
+  const totalDays = daysBetween(fromEff, toEff);
+  const usePerDay = totalDays <= 35; // ≤35 hari → grafik per hari, lebih → per bulan
 
   // Filter data
   const produksiFiltered = semProduksi.filter((e) =>
-    inBulanRange(e.tanggal, fromEff, toEff) &&
+    e.tanggal >= fromEff && e.tanggal <= toEff &&
     (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
   );
   const tarikanFiltered = semTarikan.filter((e) =>
-    inBulanRange(e.tanggal, fromEff, toEff) &&
+    e.tanggal >= fromEff && e.tanggal <= toEff &&
     (filterOutlet === "ALL" || e.outletId === filterOutlet)
   );
 
@@ -151,27 +164,37 @@ export default function LaporanPage() {
     .map(([category, v]) => ({ category, ...v }))
     .sort((a, b) => (b.buang + b.sedekah + b.lain) - (a.buang + a.sedekah + a.lain));
 
-  // ── Produksi per bulan (tren) ──
-  const months = bulanRange(fromEff, toEff);
-  const trendProduksi = months.map((ym) => ({
-    label: labelBulan(ym),
-    total: semProduksi.filter((e) => e.tanggal.slice(0, 7) === ym &&
-      (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
-    ).reduce((s, e) => s + e.jumlah, 0),
-  }));
-  const trendTarikan = months.map((ym) => ({
-    label: labelBulan(ym),
-    total: semTarikan.filter((e) => e.tanggal.slice(0, 7) === ym &&
-      (filterOutlet === "ALL" || e.outletId === filterOutlet)
-    ).reduce((s, e) => s + e.qty, 0),
-  }));
+  // ── Tren (per hari kalau ≤35 hari, per bulan kalau lebih) ──
+  const trendProduksi = usePerDay
+    ? dateRange(fromEff, toEff).map((d) => ({
+        label: labelTanggal(d),
+        total: semProduksi.filter((e) => e.tanggal === d &&
+          (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
+        ).reduce((s, e) => s + e.jumlah, 0),
+      }))
+    : monthRange(fromEff, toEff).map((ym) => ({
+        label: labelBulanYM(ym),
+        total: semProduksi.filter((e) => e.tanggal.slice(0, 7) === ym &&
+          (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
+        ).reduce((s, e) => s + e.jumlah, 0),
+      }));
+
+  const trendTarikan = usePerDay
+    ? dateRange(fromEff, toEff).map((d) => ({
+        label: labelTanggal(d),
+        total: semTarikan.filter((e) => e.tanggal === d &&
+          (filterOutlet === "ALL" || e.outletId === filterOutlet)
+        ).reduce((s, e) => s + e.qty, 0),
+      }))
+    : monthRange(fromEff, toEff).map((ym) => ({
+        label: labelBulanYM(ym),
+        total: semTarikan.filter((e) => e.tanggal.slice(0, 7) === ym &&
+          (filterOutlet === "ALL" || e.outletId === filterOutlet)
+        ).reduce((s, e) => s + e.qty, 0),
+      }));
 
   const maxBar = Math.max(...trendProduksi.map((t) => t.total), ...trendTarikan.map((t) => t.total), 1);
-  const isSingleMonth = fromEff === toEff;
-
-  const rangeLabel = fromEff === toEff
-    ? labelBulan(fromEff)
-    : `${labelBulan(fromEff)} – ${labelBulan(toEff)}`;
+  const showTrend = totalDays > 1;
 
   return (
     <div className="page-content space-y-6">
@@ -184,34 +207,55 @@ export default function LaporanPage() {
         <p className="muted mt-0.5 text-sm font-semibold">Statistik produksi & tarikan per rentang waktu.</p>
       </div>
 
-      {/* ── Filter bulan ── */}
+      {/* ── Filter tanggal ── */}
       <div className="card space-y-4 p-4">
-        <div className="grid grid-cols-2 gap-4">
+        {/* Shortcut cepat */}
+        <div className="flex flex-wrap gap-2">
+          {[
+            { label: "7 hari",   from: daysAgo(7),        to: today },
+            { label: "30 hari",  from: daysAgo(30),       to: today },
+            { label: "Bln ini",  from: firstOfMonth(0),   to: today },
+            { label: "3 bln",    from: firstOfMonth(2),   to: today },
+            { label: "6 bln",    from: firstOfMonth(5),   to: today },
+          ].map((s) => {
+            const active = fromDate === s.from && toDate === s.to;
+            return (
+              <button
+                key={s.label}
+                onClick={() => { setFromDate(s.from); setToDate(s.to); }}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition ${active ? "border-pahala-indigo bg-pahala-indigo text-white" : "border-slate-200 bg-white text-slate-600 hover:border-pahala-indigo/40"}`}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Date picker */}
+        <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500">Dari bulan</label>
-            <select
-              value={fromYM}
-              onChange={(e) => setFromYM(e.target.value)}
+            <label className="text-xs font-bold text-slate-500">Dari tanggal</label>
+            <input
+              type="date"
+              value={fromDate}
+              max={today}
+              onChange={(e) => setFromDate(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-700 focus:border-pahala-indigo focus:outline-none"
-            >
-              {bulanOptions.map((ym) => (
-                <option key={ym} value={ym}>{labelBulan(ym)}</option>
-              ))}
-            </select>
+            />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500">Sampai bulan</label>
-            <select
-              value={toYM_}
-              onChange={(e) => setToYM_(e.target.value)}
+            <label className="text-xs font-bold text-slate-500">Sampai tanggal</label>
+            <input
+              type="date"
+              value={toDate}
+              min={fromDate}
+              max={today}
+              onChange={(e) => setToDate(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-700 focus:border-pahala-indigo focus:outline-none"
-            >
-              {bulanOptions.map((ym) => (
-                <option key={`to-${ym}`} value={ym}>{labelBulan(ym)}</option>
-              ))}
-            </select>
+            />
           </div>
         </div>
+
         {/* Filter outlet */}
         <div className="space-y-1">
           <label className="text-xs font-bold text-slate-500">Outlet</label>
@@ -233,7 +277,11 @@ export default function LaporanPage() {
             ))}
           </div>
         </div>
-        <p className="text-xs text-slate-400">Menampilkan data: <strong className="text-slate-600">{rangeLabel}</strong></p>
+
+        <p className="text-xs text-slate-400">
+          Menampilkan: <strong className="text-slate-600">{formatRangeLabel(fromEff, toEff)}</strong>
+          {!usePerDay && <span className="ml-1 text-slate-400">· grafik per bulan</span>}
+        </p>
       </div>
 
       {/* ── Stat cards ── */}
@@ -259,10 +307,10 @@ export default function LaporanPage() {
         <p className="-mt-3 text-xs text-slate-400">+ {totalLainnya} pcs keperluan lain</p>
       )}
 
-      {/* ── Tren per bulan (bar chart sederhana) — hanya kalau lebih dari 1 bulan ── */}
-      {!isSingleMonth && (
+      {/* ── Tren (hanya kalau lebih dari 1 hari) ── */}
+      {showTrend && (
         <section className="space-y-3">
-          <h2 className="sec-title">Tren per bulan</h2>
+          <h2 className="sec-title">Tren {usePerDay ? "per hari" : "per bulan"}</h2>
           <div className="card p-4 space-y-4">
             {/* Produksi */}
             <div>
