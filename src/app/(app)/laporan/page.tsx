@@ -1,0 +1,346 @@
+"use client";
+
+import { useState } from "react";
+import { BarChart2, Package, Trash2, Heart, MoreHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { isOwnerLevel } from "@/lib/roles";
+import { useEffect } from "react";
+import { useProduksi } from "@/lib/produksi-store";
+import { useTarikan } from "@/lib/tarikan-store";
+import { useOutlets } from "@/lib/outlets";
+import { useCurrentUser } from "@/lib/users-store";
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function todayWITA(): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(new Date());
+}
+
+function nowWITA() {
+  return new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Makassar" }));
+}
+
+// YYYY-MM dari Date
+function toYM(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+// Label bulan: "Jan 2026"
+function labelBulan(ym: string): string {
+  const [y, m] = ym.split("-");
+  return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("id-ID", { month: "short", year: "numeric" });
+}
+
+// Semua bulan dari startYM sampai endYM inklusif
+function bulanRange(from: string, to: string): string[] {
+  const result: string[] = [];
+  const [fy, fm] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
+  let y = fy, m = fm;
+  while (y < ty || (y === ty && m <= tm)) {
+    result.push(`${y}-${String(m).padStart(2, "0")}`);
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+  return result;
+}
+
+// Cek apakah tanggal (YYYY-MM-DD) ada di dalam range bulan from..to
+function inBulanRange(tanggal: string, from: string, to: string): boolean {
+  const ym = tanggal.slice(0, 7);
+  return ym >= from && ym <= to;
+}
+
+// Daftar bulan dari 24 bulan lalu sampai sekarang, terbaru dulu
+function allBulanOptions(): string[] {
+  const now = nowWITA();
+  const list: string[] = [];
+  for (let i = 0; i <= 23; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    list.push(toYM(d));
+  }
+  return list; // descending
+}
+
+// ─── Main Page ───────────────────────────────────────────────────────────────
+
+export default function LaporanPage() {
+  const { user } = useCurrentUser();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isOwnerLevel(user.role)) router.replace("/");
+  }, [user.role, router]);
+
+  if (!isOwnerLevel(user.role)) return null;
+
+  const now = nowWITA();
+  const thisMonth = toYM(now);
+
+  const [fromYM, setFromYM] = useState(thisMonth);
+  const [toYM_,  setToYM_]  = useState(thisMonth);
+  const [filterOutlet, setFilterOutlet] = useState("ALL");
+
+  const { all: semProduksi } = useProduksi();
+  const { all: semTarikan }  = useTarikan();
+  const { aktif: outlets }   = useOutlets();
+
+  const bulanOptions = allBulanOptions();
+
+  // Validasi: from tidak boleh lebih besar dari to
+  const fromEff = fromYM <= toYM_ ? fromYM : toYM_;
+  const toEff   = fromYM <= toYM_ ? toYM_  : fromYM;
+
+  // Filter data
+  const produksiFiltered = semProduksi.filter((e) =>
+    inBulanRange(e.tanggal, fromEff, toEff) &&
+    (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
+  );
+  const tarikanFiltered = semTarikan.filter((e) =>
+    inBulanRange(e.tanggal, fromEff, toEff) &&
+    (filterOutlet === "ALL" || e.outletId === filterOutlet)
+  );
+
+  // ── Stat ringkasan ──
+  const totalProduksi = produksiFiltered.reduce((s, e) => s + e.jumlah, 0);
+  const totalBuang    = tarikanFiltered.filter((e) => e.nasib === "BUANG").reduce((s, e) => s + e.qty, 0);
+  const totalSedekah  = tarikanFiltered.filter((e) => e.nasib === "SEDEKAH").reduce((s, e) => s + e.qty, 0);
+  const totalLainnya  = tarikanFiltered.filter((e) => e.nasib === "LAINNYA").reduce((s, e) => s + e.qty, 0);
+  const totalTarikan  = tarikanFiltered.reduce((s, e) => s + e.qty, 0);
+
+  // ── Produksi per produk ──
+  const perProduk: Record<string, { name: string; total: number }> = {};
+  for (const e of produksiFiltered) {
+    if (!perProduk[e.productId]) perProduk[e.productId] = { name: e.productName, total: 0 };
+    perProduk[e.productId].total += e.jumlah;
+  }
+  const produksiList = Object.values(perProduk).sort((a, b) => b.total - a.total);
+
+  // ── Tarikan per produk ──
+  const perTarikan: Record<string, { name: string; buang: number; sedekah: number; lain: number }> = {};
+  for (const e of tarikanFiltered) {
+    if (!perTarikan[e.productId]) perTarikan[e.productId] = { name: e.productName, buang: 0, sedekah: 0, lain: 0 };
+    if (e.nasib === "BUANG")   perTarikan[e.productId].buang   += e.qty;
+    if (e.nasib === "SEDEKAH") perTarikan[e.productId].sedekah += e.qty;
+    if (e.nasib === "LAINNYA") perTarikan[e.productId].lain    += e.qty;
+  }
+  const tarikanList = Object.values(perTarikan).sort((a, b) => (b.buang + b.sedekah + b.lain) - (a.buang + a.sedekah + a.lain));
+
+  // ── Produksi per bulan (tren) ──
+  const months = bulanRange(fromEff, toEff);
+  const trendProduksi = months.map((ym) => ({
+    label: labelBulan(ym),
+    total: semProduksi.filter((e) => e.tanggal.slice(0, 7) === ym &&
+      (filterOutlet === "ALL" || e.alokasi.some((a) => a.outletId === filterOutlet))
+    ).reduce((s, e) => s + e.jumlah, 0),
+  }));
+  const trendTarikan = months.map((ym) => ({
+    label: labelBulan(ym),
+    total: semTarikan.filter((e) => e.tanggal.slice(0, 7) === ym &&
+      (filterOutlet === "ALL" || e.outletId === filterOutlet)
+    ).reduce((s, e) => s + e.qty, 0),
+  }));
+
+  const maxBar = Math.max(...trendProduksi.map((t) => t.total), ...trendTarikan.map((t) => t.total), 1);
+  const isSingleMonth = fromEff === toEff;
+
+  const rangeLabel = fromEff === toEff
+    ? labelBulan(fromEff)
+    : `${labelBulan(fromEff)} – ${labelBulan(toEff)}`;
+
+  return (
+    <div className="page-content space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="page-title flex items-center gap-2">
+          <BarChart2 className="h-6 w-6 text-pahala-indigo" />
+          Laporan
+        </h1>
+        <p className="mt-0.5 text-sm text-slate-500">Statistik produksi & tarikan per rentang waktu.</p>
+      </div>
+
+      {/* ── Filter bulan ── */}
+      <div className="card space-y-4 p-4">
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500">Dari bulan</label>
+            <select
+              value={fromYM}
+              onChange={(e) => setFromYM(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-700 focus:border-pahala-indigo focus:outline-none"
+            >
+              {bulanOptions.map((ym) => (
+                <option key={ym} value={ym}>{labelBulan(ym)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500">Sampai bulan</label>
+            <select
+              value={toYM_}
+              onChange={(e) => setToYM_(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-700 focus:border-pahala-indigo focus:outline-none"
+            >
+              {bulanOptions.map((ym) => (
+                <option key={`to-${ym}`} value={ym}>{labelBulan(ym)}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {/* Filter outlet */}
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-500">Outlet</label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setFilterOutlet("ALL")}
+              className={`rounded-full border px-3 py-1 text-xs font-bold ${filterOutlet === "ALL" ? "border-pahala-ink bg-pahala-ink text-white" : "border-slate-200 bg-white"}`}
+            >
+              Semua outlet
+            </button>
+            {outlets.map((o) => (
+              <button
+                key={o.id}
+                onClick={() => setFilterOutlet(o.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${filterOutlet === o.id ? "border-pahala-indigo bg-pahala-indigo text-white" : "border-slate-200 bg-white"}`}
+              >
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-slate-400">Menampilkan data: <strong className="text-slate-600">{rangeLabel}</strong></p>
+      </div>
+
+      {/* ── Stat cards ── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card stat" style={{ ["--c" as string]: "#F58634" }}>
+          <p className="muted text-sm font-bold">Diproduksi</p>
+          <p className="num mt-1">{totalProduksi}<span className="muted ml-1 text-sm font-semibold">pcs</span></p>
+        </div>
+        <div className="card stat" style={{ ["--c" as string]: "#0c2a21" }}>
+          <p className="muted text-sm font-bold">Total tarikan</p>
+          <p className="num mt-1">{totalTarikan}<span className="muted ml-1 text-sm font-semibold">pcs</span></p>
+        </div>
+        <div className="card stat" style={{ ["--c" as string]: "#dc2626" }}>
+          <p className="muted text-sm font-bold">Dibuang</p>
+          <p className="num mt-1">{totalBuang}<span className="muted ml-1 text-sm font-semibold">pcs</span></p>
+        </div>
+        <div className="card stat" style={{ ["--c" as string]: "#16a34a" }}>
+          <p className="muted text-sm font-bold">Disedekahkan</p>
+          <p className="num mt-1">{totalSedekah}<span className="muted ml-1 text-sm font-semibold">pcs</span></p>
+        </div>
+      </div>
+      {totalLainnya > 0 && (
+        <p className="-mt-3 text-xs text-slate-400">+ {totalLainnya} pcs keperluan lain</p>
+      )}
+
+      {/* ── Tren per bulan (bar chart sederhana) — hanya kalau lebih dari 1 bulan ── */}
+      {!isSingleMonth && (
+        <section className="space-y-3">
+          <h2 className="sec-title">Tren per bulan</h2>
+          <div className="card p-4 space-y-4">
+            {/* Produksi */}
+            <div>
+              <p className="mb-2 text-xs font-bold text-slate-500 uppercase tracking-wide">Produksi (pcs)</p>
+              <div className="space-y-1.5">
+                {trendProduksi.map((t) => (
+                  <div key={t.label} className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 text-right text-xs text-slate-400">{t.label}</span>
+                    <div className="flex-1 overflow-hidden rounded-full bg-slate-100 h-5">
+                      <div
+                        className="h-5 rounded-full bg-pahala-orange transition-all"
+                        style={{ width: `${(t.total / maxBar) * 100}%` }}
+                      />
+                    </div>
+                    <span className="w-10 shrink-0 text-xs font-bold text-slate-600">{t.total}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* Tarikan */}
+            <div>
+              <p className="mb-2 text-xs font-bold text-slate-500 uppercase tracking-wide">Tarikan (pcs)</p>
+              <div className="space-y-1.5">
+                {trendTarikan.map((t) => (
+                  <div key={t.label} className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 text-right text-xs text-slate-400">{t.label}</span>
+                    <div className="flex-1 overflow-hidden rounded-full bg-slate-100 h-5">
+                      <div
+                        className="h-5 rounded-full bg-red-400 transition-all"
+                        style={{ width: `${(t.total / maxBar) * 100}%` }}
+                      />
+                    </div>
+                    <span className="w-10 shrink-0 text-xs font-bold text-slate-600">{t.total}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ── Produksi per produk ── */}
+      {produksiList.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="sec-title">Produksi per produk</h2>
+          <div className="card flush divide-y divide-black/5">
+            {produksiList.map((p) => (
+              <div key={p.name} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Package className="h-4 w-4 text-pahala-orange" />
+                  <span className="text-sm text-slate-700">{p.name}</span>
+                </div>
+                <span className="font-bold text-slate-700">{p.total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ── Tarikan per produk ── */}
+      {tarikanList.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="sec-title">Tarikan per produk</h2>
+          <div className="card flush divide-y divide-black/5">
+            {tarikanList.map((p) => {
+              const total = p.buang + p.sedekah + p.lain;
+              return (
+                <div key={p.name} className="px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-slate-700">{p.name}</span>
+                    <span className="font-bold text-slate-700">{total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-3">
+                    {p.buang > 0 && (
+                      <span className="flex items-center gap-1 text-xs text-red-600 font-semibold">
+                        <Trash2 className="h-3 w-3" />{p.buang} dibuang
+                      </span>
+                    )}
+                    {p.sedekah > 0 && (
+                      <span className="flex items-center gap-1 text-xs text-green-600 font-semibold">
+                        <Heart className="h-3 w-3" />{p.sedekah} sedekah
+                      </span>
+                    )}
+                    {p.lain > 0 && (
+                      <span className="flex items-center gap-1 text-xs text-slate-500 font-semibold">
+                        <MoreHorizontal className="h-3 w-3" />{p.lain} lainnya
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {produksiList.length === 0 && tarikanList.length === 0 && (
+        <div className="card py-12 text-center">
+          <BarChart2 className="mx-auto mb-3 h-10 w-10 text-slate-200" />
+          <p className="font-semibold text-slate-400">Belum ada data</p>
+          <p className="mt-1 text-sm text-slate-300">Coba pilih rentang bulan yang berbeda.</p>
+        </div>
+      )}
+    </div>
+  );
+}

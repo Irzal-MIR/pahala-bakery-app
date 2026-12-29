@@ -1,16 +1,22 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      fontFamily: { sans: ["var(--font-jakarta)", "system-ui", "sans-serif"] },
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        pahala: {
+          green: "#00A859",
+          "green-dark": "#00844a",
+          "green-soft": "#e6f6ee",
+          orange: "#F58634",
+          "orange-soft": "#fff1e6",
+          indigo: "#3B3F96",
+          ink: "#0c2a21",
+          night: "#0a1f19",
+          mist: "#f3f7f5",
+        },
       },
     },
   },
