@@ -148,11 +148,11 @@ export default function LaporanPage() {
     <div className="page-content space-y-6">
       {/* Header */}
       <div>
-        <h1 className="page-title flex items-center gap-2">
-          <BarChart2 className="h-6 w-6 text-pahala-indigo" />
+        <h1 className="h-title text-2xl md:text-3xl flex items-center gap-2">
+          <BarChart2 className="h-6 w-6 text-pahala-indigo shrink-0" />
           Laporan
         </h1>
-        <p className="mt-0.5 text-sm text-slate-500">Statistik produksi & tarikan per rentang waktu.</p>
+        <p className="muted mt-0.5 text-sm font-semibold">Statistik produksi & tarikan per rentang waktu.</p>
       </div>
 
       {/* ── Filter bulan ── */}

@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { Check, Download, Pencil, Plus, RotateCcw, Upload, UserPlus, X, KeyRound } from "lucide-react";
-import PageHeader from "@/components/PageHeader";
 import { NAV } from "@/components/nav";
 import { ROLES, roleOf, isOwnerLevel, type RoleId } from "@/lib/roles";
 import { ALL_PERMS, DEFAULT_PERMS, PERM_GROUPS, type PermId } from "@/lib/permissions";
@@ -78,17 +77,23 @@ export default function PenggunaPage() {
     <>
       <input ref={fileUserRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleImportUsers} />
 
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <PageHeader title="Pengguna" desc="Kelola akun, peran, dan izin" icon={nav.icon} color={nav.color} />
-        <div className="flex items-center gap-2 shrink-0">
-          <button onClick={exportUsers} title="Export CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
-            <Download className="h-4 w-4" />
-          </button>
-          <button onClick={() => fileUserRef.current?.click()} title="Import CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
-            <Upload className="h-4 w-4" />
-          </button>
-          <button className="btn shrink-0" onClick={() => setEditing("new")}><UserPlus className="h-5 w-5" /> <span className="hidden sm:inline">Tambah Pengguna</span><span className="sm:hidden">Tambah</span></button>
+      <div className="mb-4">
+        <div className="flex items-center gap-3">
+          <span className="icon-chip shrink-0" style={{ ["--c" as string]: nav.color }}>
+            {nav.icon && <nav.icon className="h-6 w-6" strokeWidth={2.2} />}
+          </span>
+          <h1 className="h-title text-2xl md:text-3xl flex-1 min-w-0 truncate">Pengguna</h1>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button onClick={exportUsers} title="Export CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
+              <Download className="h-4 w-4" />
+            </button>
+            <button onClick={() => fileUserRef.current?.click()} title="Import CSV" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100">
+              <Upload className="h-4 w-4" />
+            </button>
+            <button className="btn shrink-0" onClick={() => setEditing("new")}><UserPlus className="h-5 w-5" /> <span className="hidden sm:inline">Tambah Pengguna</span></button>
+          </div>
         </div>
+        <p className="muted mt-1 pl-[60px] text-sm font-semibold">Kelola akun, peran, dan izin</p>
       </div>
 
       {importMsg && (
@@ -150,7 +155,7 @@ export default function PenggunaPage() {
         })}
       </div>
 
-      <p className="mt-3 text-xs muted">Data pengguna sementara tersimpan di browser ini. PIN default semua user: <strong>123456</strong>.</p>
+      <p className="mt-3 text-xs muted">Data pengguna tersimpan di cloud. PIN default user baru: <strong>123456</strong>.</p>
 
       {/* Modal konfirmasi reset PIN */}
       {resetTarget && (

@@ -117,11 +117,11 @@ export default function ExpPage() {
   return (
     <div className="page-content space-y-5">
       <div>
-        <h1 className="page-title flex items-center gap-2">
-          <Hourglass className="h-6 w-6 text-amber-500" />
+        <h1 className="h-title text-2xl md:text-3xl flex items-center gap-2">
+          <Hourglass className="h-6 w-6 text-amber-500 shrink-0" />
           Cek Exp
         </h1>
-        <p className="mt-0.5 text-sm text-slate-500">
+        <p className="muted mt-0.5 text-sm font-semibold">
           Produk yang exp dalam 3 hari ke depan atau sudah lewat.
         </p>
       </div>
