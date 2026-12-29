@@ -9,6 +9,7 @@ import { useProduksi } from "@/lib/produksi-store";
 import { useTarikan } from "@/lib/tarikan-store";
 import { useOutlets } from "@/lib/outlets";
 import { useCurrentUser } from "@/lib/users-store";
+import { useProduk } from "@/lib/produk-store";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -70,10 +71,12 @@ export default function LaporanPage() {
   const [fromYM, setFromYM] = useState(thisMonth);
   const [toYM_,  setToYM_]  = useState(thisMonth);
   const [filterOutlet, setFilterOutlet] = useState("ALL");
+  const [viewMode, setViewMode] = useState<"produk" | "kategori">("kategori");
 
   const { all: semProduksi } = useProduksi();
   const { all: semTarikan }  = useTarikan();
   const { aktif: outlets }   = useOutlets();
+  const { all: allProduk }   = useProduk();
 
   useEffect(() => {
     if (!isOwnerLevel(user.role)) router.replace("/");
@@ -104,23 +107,49 @@ export default function LaporanPage() {
   const totalLainnya  = tarikanFiltered.filter((e) => e.nasib === "LAINNYA").reduce((s, e) => s + e.qty, 0);
   const totalTarikan  = tarikanFiltered.reduce((s, e) => s + e.qty, 0);
 
+  // lookup kategori dari master data
+  const kategoriOf = (productId: string): string => {
+    return allProduk.find((p) => p.id === productId)?.category || "Lainnya";
+  };
+
   // ── Produksi per produk ──
-  const perProduk: Record<string, { name: string; total: number }> = {};
+  const perProduk: Record<string, { name: string; total: number; category: string }> = {};
   for (const e of produksiFiltered) {
-    if (!perProduk[e.productId]) perProduk[e.productId] = { name: e.productName, total: 0 };
+    if (!perProduk[e.productId]) perProduk[e.productId] = { name: e.productName, total: 0, category: kategoriOf(e.productId) };
     perProduk[e.productId].total += e.jumlah;
   }
   const produksiList = Object.values(perProduk).sort((a, b) => b.total - a.total);
 
+  // produksi per kategori
+  const produksiByKat: Record<string, number> = {};
+  for (const p of produksiList) {
+    produksiByKat[p.category] = (produksiByKat[p.category] ?? 0) + p.total;
+  }
+  const produksiKatList = Object.entries(produksiByKat)
+    .map(([category, total]) => ({ category, total }))
+    .sort((a, b) => b.total - a.total);
+
   // ── Tarikan per produk ──
-  const perTarikan: Record<string, { name: string; buang: number; sedekah: number; lain: number }> = {};
+  const perTarikan: Record<string, { name: string; buang: number; sedekah: number; lain: number; category: string }> = {};
   for (const e of tarikanFiltered) {
-    if (!perTarikan[e.productId]) perTarikan[e.productId] = { name: e.productName, buang: 0, sedekah: 0, lain: 0 };
+    if (!perTarikan[e.productId]) perTarikan[e.productId] = { name: e.productName, buang: 0, sedekah: 0, lain: 0, category: kategoriOf(e.productId) };
     if (e.nasib === "BUANG")   perTarikan[e.productId].buang   += e.qty;
     if (e.nasib === "SEDEKAH") perTarikan[e.productId].sedekah += e.qty;
     if (e.nasib === "LAINNYA") perTarikan[e.productId].lain    += e.qty;
   }
   const tarikanList = Object.values(perTarikan).sort((a, b) => (b.buang + b.sedekah + b.lain) - (a.buang + a.sedekah + a.lain));
+
+  // tarikan per kategori
+  const tarikanByKat: Record<string, { buang: number; sedekah: number; lain: number }> = {};
+  for (const p of tarikanList) {
+    if (!tarikanByKat[p.category]) tarikanByKat[p.category] = { buang: 0, sedekah: 0, lain: 0 };
+    tarikanByKat[p.category].buang   += p.buang;
+    tarikanByKat[p.category].sedekah += p.sedekah;
+    tarikanByKat[p.category].lain    += p.lain;
+  }
+  const tarikanKatList = Object.entries(tarikanByKat)
+    .map(([category, v]) => ({ category, ...v }))
+    .sort((a, b) => (b.buang + b.sedekah + b.lain) - (a.buang + a.sedekah + a.lain));
 
   // ── Produksi per bulan (tren) ──
   const months = bulanRange(fromEff, toEff);
@@ -275,53 +304,88 @@ export default function LaporanPage() {
         </section>
       )}
 
-      {/* ── Produksi per produk ── */}
+      {/* ── Toggle Per Kategori / Per Produk ── */}
+      {(produksiList.length > 0 || tarikanList.length > 0) && (
+        <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 self-start">
+          <button
+            onClick={() => setViewMode("kategori")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${viewMode === "kategori" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500"}`}
+          >
+            Per Kategori
+          </button>
+          <button
+            onClick={() => setViewMode("produk")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${viewMode === "produk" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500"}`}
+          >
+            Per Produk
+          </button>
+        </div>
+      )}
+
+      {/* ── Produksi per kategori / produk ── */}
       {produksiList.length > 0 && (
         <section className="space-y-2">
-          <h2 className="sec-title">Produksi per produk</h2>
+          <h2 className="sec-title">Produksi — {viewMode === "kategori" ? "per kategori" : "per produk"}</h2>
           <div className="card flush divide-y divide-black/5">
-            {produksiList.map((p) => (
-              <div key={p.name} className="flex items-center justify-between gap-3 px-4 py-2.5">
+            {viewMode === "kategori" ? produksiKatList.map((k) => (
+              <div key={k.category} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="flex items-center gap-2">
                   <Package className="h-4 w-4 text-pahala-orange" />
-                  <span className="text-sm text-slate-700">{p.name}</span>
+                  <span className="text-sm font-semibold text-slate-700">{k.category}</span>
                 </div>
-                <span className="font-bold text-slate-700">{p.total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                <span className="font-bold text-slate-700">{k.total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+              </div>
+            )) : produksiList.map((p) => (
+              <div key={p.name} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Package className="h-4 w-4 text-pahala-orange shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm text-slate-700 truncate">{p.name}</p>
+                    {p.category && <p className="text-xs text-slate-400">{p.category}</p>}
+                  </div>
+                </div>
+                <span className="font-bold text-slate-700 shrink-0">{p.total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
               </div>
             ))}
           </div>
         </section>
       )}
 
-      {/* ── Tarikan per produk ── */}
+      {/* ── Tarikan per kategori / produk ── */}
       {tarikanList.length > 0 && (
         <section className="space-y-2">
-          <h2 className="sec-title">Tarikan per produk</h2>
+          <h2 className="sec-title">Tarikan — {viewMode === "kategori" ? "per kategori" : "per produk"}</h2>
           <div className="card flush divide-y divide-black/5">
-            {tarikanList.map((p) => {
+            {viewMode === "kategori" ? tarikanKatList.map((k) => {
+              const total = k.buang + k.sedekah + k.lain;
+              return (
+                <div key={k.category} className="px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-slate-700">{k.category}</span>
+                    <span className="font-bold text-slate-700">{total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-3">
+                    {k.buang > 0 && <span className="flex items-center gap-1 text-xs text-red-600 font-semibold"><Trash2 className="h-3 w-3" />{k.buang} dibuang</span>}
+                    {k.sedekah > 0 && <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><Heart className="h-3 w-3" />{k.sedekah} sedekah</span>}
+                    {k.lain > 0 && <span className="flex items-center gap-1 text-xs text-slate-500 font-semibold"><MoreHorizontal className="h-3 w-3" />{k.lain} lainnya</span>}
+                  </div>
+                </div>
+              );
+            }) : tarikanList.map((p) => {
               const total = p.buang + p.sedekah + p.lain;
               return (
                 <div key={p.name} className="px-4 py-2.5">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-semibold text-slate-700">{p.name}</span>
-                    <span className="font-bold text-slate-700">{total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-700 truncate">{p.name}</p>
+                      {p.category && <p className="text-xs text-slate-400">{p.category}</p>}
+                    </div>
+                    <span className="font-bold text-slate-700 shrink-0">{total} <span className="text-sm font-normal text-slate-400">pcs</span></span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-3">
-                    {p.buang > 0 && (
-                      <span className="flex items-center gap-1 text-xs text-red-600 font-semibold">
-                        <Trash2 className="h-3 w-3" />{p.buang} dibuang
-                      </span>
-                    )}
-                    {p.sedekah > 0 && (
-                      <span className="flex items-center gap-1 text-xs text-green-600 font-semibold">
-                        <Heart className="h-3 w-3" />{p.sedekah} sedekah
-                      </span>
-                    )}
-                    {p.lain > 0 && (
-                      <span className="flex items-center gap-1 text-xs text-slate-500 font-semibold">
-                        <MoreHorizontal className="h-3 w-3" />{p.lain} lainnya
-                      </span>
-                    )}
+                    {p.buang > 0 && <span className="flex items-center gap-1 text-xs text-red-600 font-semibold"><Trash2 className="h-3 w-3" />{p.buang} dibuang</span>}
+                    {p.sedekah > 0 && <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><Heart className="h-3 w-3" />{p.sedekah} sedekah</span>}
+                    {p.lain > 0 && <span className="flex items-center gap-1 text-xs text-slate-500 font-semibold"><MoreHorizontal className="h-3 w-3" />{p.lain} lainnya</span>}
                   </div>
                 </div>
               );
